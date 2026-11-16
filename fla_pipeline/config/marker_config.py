@@ -1,6 +1,6 @@
 # fla_pipeline/config/marker_config.py
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 from typing import Optional, Tuple, Dict, Any
 from fla_pipeline.config.global_config import GlobalConfig
 
@@ -8,7 +8,7 @@ from fla_pipeline.config.global_config import GlobalConfig
 class MarkerConfig(BaseModel):
     marker: str
     channel: str
-    repeat_unit: Optional[int]
+    repeat_unit: Optional[int] = Field(default=None, gt=0)
     bins: Tuple[int, int]
     stutter_direction: Optional[str] = "both"
     overrides: Optional[Dict[str, Any]] = None
@@ -24,6 +24,10 @@ class MarkerConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_required_fields(self) -> "MarkerConfig":
+        if self.bins[0] > self.bins[1]:
+            raise ValueError(
+                f"Marker '{self.marker}': bins must be in ascending order."
+            )
         if self.binning_enabled:
             if not self.bins:
                 raise ValueError(

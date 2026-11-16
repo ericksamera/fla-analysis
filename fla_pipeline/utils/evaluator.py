@@ -11,7 +11,7 @@ from fla_pipeline.utils.qc_score import QCScore
 class GenotypeEvaluator:
     def __init__(
         self, config: GlobalConfig, marker: MarkerConfig, max_liz_intensity: float = 0.0
-    ):
+    ) -> None:
         self.config = config
         self.marker = marker
         self.qc = QCScore(config)
@@ -21,6 +21,9 @@ class GenotypeEvaluator:
     def evaluate_pair(
         self, pk1: Peak, pk2: Peak, all_peaks: List[Peak]
     ) -> GenotypeResult:
+        # Each candidate pairing must be scored independently.
+        self.qc = QCScore(self.config)
+        self.qc_flags = []
         pos1, pos2 = round(pk1.position), round(pk2.position)
         alleles = sorted([pos1, pos2])
         ratio = min(pk1.intensity, pk2.intensity) / max(pk1.intensity, pk2.intensity)

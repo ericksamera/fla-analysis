@@ -1,5 +1,7 @@
 biopython
+numpy
+pandas
 streamlit
 plotly
 scipy
-pydantic
+pydantic>=2

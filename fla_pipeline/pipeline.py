@@ -18,29 +18,26 @@ def run_pipeline(
     markers: list[MarkerConfig],
     sample: Sample | None = None,
 ) -> Dict[str, Any]:
-    # Use existing data if available
-    if sample and sample.fsa_data and sample.peaks:
+    # Reuse raw traces, but apply the current detection settings on every run.
+    # A saved session may outlive the temporary file used during upload.
+    if sample and sample.fsa_data:
         fsa_data = sample.fsa_data
-        peak_dict = sample.peaks
-        max_liz_intensity = sample.metadata.get("max_liz_intensity", 0.0)
-        suppressed_peaks = sample.suppressed_peaks or {}
     else:
         fsa_data = load_fsa(file_path)
-        smap = fsa_data["smap"]
-        channels = fsa_data["channels"]
-        peak_dict, max_liz_intensity, suppressed_peaks = detect_peaks(
-            smap, channels, config
-        )
-
-        # If a Sample object was passed, populate it
-        if sample is not None:
-            sample.fsa_data = fsa_data
-            sample.peaks = peak_dict
-            sample.suppressed_peaks = suppressed_peaks
-            sample.metadata["max_liz_intensity"] = max_liz_intensity
 
     smap = fsa_data["smap"]
-    marker_results: Dict[str, dict] = {}
+    channels = fsa_data["channels"]
+    peak_dict, max_liz_intensity, suppressed_peaks = detect_peaks(
+        smap, channels, config
+    )
+
+    if sample is not None:
+        sample.fsa_data = fsa_data
+        sample.peaks = peak_dict
+        sample.suppressed_peaks = suppressed_peaks
+        sample.metadata["max_liz_intensity"] = max_liz_intensity
+
+    marker_results: Dict[str, Dict[str, Any]] = {}
 
     if config.ploidy > 2:
         raise NotImplementedError("Only diploid mode is implemented.")
@@ -55,7 +52,7 @@ def run_pipeline(
             binned_peaks = peaks
             bin_flags = ["Binning disabled; using raw peak positions."]
 
-        if per_marker_cfg.ploidy <= 2:
+        if per_marker_cfg.ploidy in (1, 2):
             caller = get_diploid_caller(per_marker_cfg.diploid_strategy)
         elif per_marker_cfg.ploidy > 2:
             raise NotImplementedError(
@@ -83,7 +80,7 @@ def run_pipeline(
             "smap": smap.tolist(),
         },
         "detected_peaks": {
-            ch: [vars(p) for p in pk_list] for ch, pk_list in peak_dict.items()
+            ch: [p.to_dict() for p in pk_list] for ch, pk_list in peak_dict.items()
         },
         "marker_results": marker_results,
         "max_liz_intensity": max_liz_intensity,

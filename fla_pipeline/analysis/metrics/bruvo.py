@@ -31,7 +31,7 @@ class BruvoDistanceMetric(BaseDistanceMetric):
         )
         return score
 
-    def _bruvo_distance(self, g1, g2) -> float:
+    def _bruvo_distance(self, g1: list[int], g2: list[int]) -> float:
         n1, n2 = len(g1), len(g2)
         best = np.inf
 
@@ -50,7 +50,7 @@ class BruvoDistanceMetric(BaseDistanceMetric):
 
         return best if best != np.inf else 1.0
 
-    def _min_perm_distance(self, g1, g2):
+    def _min_perm_distance(self, g1: list[int], g2: list[int]) -> float:
         best = np.inf
         for perm in itertools.permutations(g2):
             distances = [1 - 2 ** (-abs(a - b)) for a, b in zip(g1, perm)]

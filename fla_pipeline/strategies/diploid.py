@@ -1,31 +1,48 @@
 # fla_pipeline/strategies/diploid.py
 
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.utils.evaluator import GenotypeEvaluator
-from typing import List
+from typing import Callable, List, TypeVar
 
-DIPLOID_STRATEGY_REGISTRY = {}
+DIPLOID_STRATEGY_REGISTRY: dict[str, type[BaseDiploidCaller]] = {}
+CallerType = TypeVar("CallerType", bound="BaseDiploidCaller")
 
 
-def register_diploid_strategy(name: str):
-    def decorator(cls):
+def register_diploid_strategy(
+    name: str,
+) -> Callable[[type[CallerType]], type[CallerType]]:
+    def decorator(cls: type[CallerType]) -> type[CallerType]:
         DIPLOID_STRATEGY_REGISTRY[name] = cls
         return cls
 
     return decorator
 
 
-def get_diploid_caller(strategy_name: str):
+def get_diploid_caller(strategy_name: str) -> BaseDiploidCaller:
     caller_cls = DIPLOID_STRATEGY_REGISTRY.get(strategy_name)
     if not caller_cls:
         raise ValueError(f"Unknown diploid strategy: {strategy_name}")
     return caller_cls()
 
 
-class BaseDiploidCaller:
+class BaseDiploidCaller(ABC):
+    @abstractmethod
+    def call_genotype(
+        self,
+        peaks: List[Peak],
+        marker: MarkerConfig,
+        config: GlobalConfig,
+        max_liz_intensity: float = 0.0,
+    ) -> GenotypeResult:
+        """Call a genotype using the common pipeline strategy interface."""
+        raise NotImplementedError
+
     def fallback_homozygote(
         self, marker: MarkerConfig, peaks: List[Peak], strategy: str, note: str = ""
     ) -> GenotypeResult:
@@ -95,7 +112,11 @@ class ProbabilisticCaller(BaseDiploidCaller):
 @register_diploid_strategy("strict_stutter")
 class StrictStutterCaller(BaseDiploidCaller):
     def call_genotype(
-        self, peaks: List[Peak], marker: MarkerConfig, config: GlobalConfig
+        self,
+        peaks: List[Peak],
+        marker: MarkerConfig,
+        config: GlobalConfig,
+        max_liz_intensity: float = 0.0,
     ) -> GenotypeResult:
         if not peaks:
             return GenotypeResult(
@@ -142,7 +163,11 @@ class StrictStutterCaller(BaseDiploidCaller):
 @register_diploid_strategy("lenient_ratio")
 class LenientRatioCaller(BaseDiploidCaller):
     def call_genotype(
-        self, peaks: List[Peak], marker: MarkerConfig, config: GlobalConfig
+        self,
+        peaks: List[Peak],
+        marker: MarkerConfig,
+        config: GlobalConfig,
+        max_liz_intensity: float = 0.0,
     ) -> GenotypeResult:
         if not peaks:
             return GenotypeResult(
@@ -159,7 +184,7 @@ class LenientRatioCaller(BaseDiploidCaller):
 
         minor = peaks[1]
         ratio = minor.intensity / major.intensity
-        threshold = marker.het_ratio_lower_bound or config.relative_peak_threshold
+        threshold = config.relative_peak_threshold
 
         if ratio >= threshold:
             return GenotypeResult(
@@ -184,7 +209,11 @@ class LenientRatioCaller(BaseDiploidCaller):
 @register_diploid_strategy("haploid")
 class HaploidCaller(BaseDiploidCaller):
     def call_genotype(
-        self, peaks: List[Peak], marker: MarkerConfig, config: GlobalConfig, **kwargs
+        self,
+        peaks: List[Peak],
+        marker: MarkerConfig,
+        config: GlobalConfig,
+        max_liz_intensity: float = 0.0,
     ) -> GenotypeResult:
         if not peaks:
             return GenotypeResult(

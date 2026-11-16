@@ -1,8 +1,12 @@
 # interface/plotting/channel_traces.py
 
+from typing import Any
+
 import numpy as np
 
 import plotly.graph_objects as go
+from fla_pipeline.config.marker_config import MarkerConfig
+from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
 from interface.backend.trace_utils import find_suppressed_regions
 
@@ -22,10 +26,13 @@ def _get_trace_x(trace, smap):
 
 
 def make_total_trace_figure(
-    sample: Sample, marker_list: list, config: dict
+    sample: Sample, marker_list: list[MarkerConfig], config: dict[str, Any]
 ) -> go.Figure:
-    smap = sample.fsa_data["smap"]
-    channels = sample.fsa_data["channels"]
+    fsa_data = sample.fsa_data
+    if fsa_data is None:
+        raise ValueError(f"Sample '{sample.sample_id}' has no FSA trace data.")
+    smap = fsa_data["smap"]
+    channels = fsa_data["channels"]
     peaks = sample.peaks or {}
 
     fig = go.Figure()
@@ -102,17 +109,24 @@ def make_total_trace_figure(
 
 
 def make_per_channel_figure(
-    ch: str, sample: Sample, marker_list: list, config: dict
+    ch: str, sample: Sample, marker_list: list[MarkerConfig], config: dict[str, Any]
 ) -> go.Figure:
-    smap = sample.fsa_data["smap"]
-    trace = sample.fsa_data["channels"][ch]
+    fsa_data = sample.fsa_data
+    if fsa_data is None:
+        raise ValueError(f"Sample '{sample.sample_id}' has no FSA trace data.")
+    smap = fsa_data["smap"]
+    if ch not in fsa_data["channels"]:
+        raise ValueError(f"Sample '{sample.sample_id}' has no channel '{ch}'.")
+    trace = fsa_data["channels"][ch]
     peaks = (sample.peaks or {}).get(ch, [])
     min_height = config.get("min_peak_height", 0)
-    suppressed = sample.suppressed_peaks.get(ch, [])
+    suppressed = (sample.suppressed_peaks or {}).get(ch, [])
 
     fig = go.Figure()
     x, xaxis_title, has_size_map = _get_trace_x(trace, smap)
-    gray_regions = find_suppressed_regions(smap, trace, suppressed) if has_size_map else []
+    gray_regions = (
+        find_suppressed_regions(smap, trace, suppressed) if has_size_map else []
+    )
 
     # Trace segments
     last_idx = 0
@@ -162,7 +176,7 @@ def make_per_channel_figure(
         for marker in marker_list:
             if marker.channel != ch:
                 continue
-            repeat = marker.repeat_unit
+            repeat = marker.repeat_unit or 1
             tol = config.get("bin_tolerance", 2) * repeat
             bmin, bmax = marker.bins
             color = COLOR_MAP.get(ch, "gray")
@@ -194,7 +208,7 @@ def make_per_channel_figure(
                 if m.channel != ch:
                     continue
                 bmin, bmax = m.bins
-                repeat = m.repeat_unit
+                repeat = m.repeat_unit or 1
                 tol = config.get("bin_tolerance", 2) * repeat
                 if (bmin - tol) <= p.position <= (bmax + tol):
                     matched.append(m.marker)
@@ -218,10 +232,11 @@ def make_per_channel_figure(
 
     # Determine x-axis range
     marker_bins = (
-        [(m.bins, m.repeat_unit) for m in marker_list if m.channel == ch]
+        [(m.bins, m.repeat_unit or 1) for m in marker_list if m.channel == ch]
         if has_size_map
         else []
     )
+    x_range: list[float]
     if marker_bins:
         min_start = min(bmin for (bmin, _), _ in marker_bins)
         max_end = max(bmax for (_, bmax), _ in marker_bins)
@@ -248,14 +263,17 @@ def make_per_channel_figure(
 
 
 def _get_max_visible_peak_in_regions(
-    peaks_by_channel, marker_list, config, target_channel=None
-):
+    peaks_by_channel: dict[str, list[Peak]],
+    marker_list: list[MarkerConfig],
+    config: dict[str, Any],
+    target_channel: str | None = None,
+) -> float:
     tol_lookup = {
         m.marker: config.get("bin_tolerance", 2) * (m.repeat_unit or 1)
         for m in marker_list
     }
 
-    max_intensity = 0
+    max_intensity = 0.0
     for marker in marker_list:
         ch = marker.channel
         if target_channel and ch != target_channel:

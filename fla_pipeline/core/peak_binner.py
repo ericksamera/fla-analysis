@@ -24,7 +24,7 @@ def bin_peaks(
     # Step 2: Assign peaks to closest bin if within tolerance
     bin_to_peaks: Dict[float, List[Peak]] = defaultdict(list)
     for peak in peaks:
-        closest_bin = min(bins, key=lambda b: abs(peak.position - b))
+        closest_bin = float(min(bins, key=lambda b: abs(peak.position - b)))
         if abs(peak.position - closest_bin) <= tolerance:
             bin_to_peaks[closest_bin].append(peak)
 
@@ -56,6 +56,8 @@ def bin_peaks(
                     intensity=strongest.intensity,
                     saturated=strongest.saturated,
                     note=strongest.note + f" (snapped from {strongest.position:.2f})",
+                    corrected_intensity=strongest.corrected_intensity,
+                    width=strongest.width,
                 )
             )
 

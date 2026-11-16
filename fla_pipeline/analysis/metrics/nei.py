@@ -29,10 +29,12 @@ class NeiDistanceMetric(BaseDistanceMetric):
         freqs2 = {a: c / total2 for a, c in c2.items()}
 
         shared_alleles = set(freqs1) | set(freqs2)
-        I = sum(np.sqrt(freqs1.get(a, 0) * freqs2.get(a, 0)) for a in shared_alleles)
-        if I <= 0:
+        identity = sum(
+            float(np.sqrt(freqs1.get(a, 0) * freqs2.get(a, 0))) for a in shared_alleles
+        )
+        if identity <= 0:
             return 1.0
 
-        D = -np.log(I)
-        self.log(f"{marker_cfg.marker}: Nei distance = {D:.4f}")
-        return D
+        distance = float(-np.log(identity))
+        self.log(f"{marker_cfg.marker}: Nei distance = {distance:.4f}")
+        return distance

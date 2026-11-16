@@ -1,0 +1,7 @@
+-r requirements.txt
+black
+mypy>=1.14
+pandas-stubs
+pytest
+ruff
+scipy-stubs

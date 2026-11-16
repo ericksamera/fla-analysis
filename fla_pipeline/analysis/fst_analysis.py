@@ -29,7 +29,7 @@ def calculate_fst_per_marker(genotype_df: pd.DataFrame) -> pd.DataFrame:
                 continue
 
             total = len(alleles)
-            counts = defaultdict(int)
+            counts: defaultdict[str, int] = defaultdict(int)
             for a in alleles:
                 counts[a] += 1
             freqs = {a: c / total for a, c in counts.items()}
@@ -42,8 +42,8 @@ def calculate_fst_per_marker(genotype_df: pd.DataFrame) -> pd.DataFrame:
             continue
 
         # Calculate total (global) frequencies
-        global_counts = defaultdict(int)
-        total_alleles = 0
+        global_counts: defaultdict[str, float] = defaultdict(float)
+        total_alleles = 0.0
         for freqs in allele_freqs_by_pop.values():
             for a, f in freqs.items():
                 count = f * 2  # Each individual has two alleles
@@ -64,4 +64,6 @@ def calculate_fst_per_marker(genotype_df: pd.DataFrame) -> pd.DataFrame:
 
         results.append({"Marker": marker, "FST": fst, "HT": ht, "HS": hs})
 
-    return pd.DataFrame(results).sort_values("FST", ascending=False)
+    return pd.DataFrame(results, columns=["Marker", "FST", "HT", "HS"]).sort_values(
+        "FST", ascending=False
+    )

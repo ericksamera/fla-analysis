@@ -19,7 +19,7 @@ st.set_page_config(
 )
 
 
-def main():
+def main() -> None:
     initialize_session_state()
     normalize_session_state()
 
@@ -34,10 +34,11 @@ def main():
         with col_reset:
             session_restart_button()
 
-    custom_pages = {"Analysis Tools": []}
-    custom_pages["Analysis Tools"].append(
-        st.Page("interface/home.py", title="Home", icon=":material/info:")
-    )
+    custom_pages = {
+        "Analysis Tools": [
+            st.Page("interface/home.py", title="Home", icon=":material/info:")
+        ]
+    }
 
     custom_pages["Analysis Tools"].append(
         st.Page(

@@ -12,13 +12,15 @@ class Sample:
     file_path: str
     sample_uid: str = field(default_factory=lambda: str(uuid4()))
     fsa_data: Optional[Dict[str, Any]] = None
-    peaks: Optional[Dict[str, list]] = None
-    suppressed_peaks: Optional[Dict[str, Any]] = field(default_factory=dict)
+    peaks: Optional[Dict[str, list[Peak]]] = None
+    suppressed_peaks: Optional[Dict[str, list[tuple[float, float]]]] = field(
+        default_factory=dict
+    )
     marker_results: Optional[Dict[str, GenotypeResult]] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
     run_metrics: Dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict[str, Any]:
         return {
             "sample_id": self.sample_id,
             "file_path": self.file_path,
@@ -36,42 +38,53 @@ class Sample:
                 if self.fsa_data
                 else None
             ),
-            "peaks": {
-                k: [p.to_dict() for p in v] for k, v in (self.peaks or {}).items()
-            },
+            "peaks": (
+                {k: [p.to_dict() for p in v] for k, v in self.peaks.items()}
+                if self.peaks is not None
+                else None
+            ),
             "suppressed_peaks": self.suppressed_peaks or {},
-            "marker_results": {
-                k: v.to_dict() if hasattr(v, "to_dict") else v
-                for k, v in (self.marker_results or {}).items()
-            },
+            "marker_results": (
+                {k: v.to_dict() for k, v in self.marker_results.items()}
+                if self.marker_results is not None
+                else None
+            ),
         }
 
     @staticmethod
-    def from_dict(data: dict) -> "Sample":
+    def from_dict(data: Dict[str, Any]) -> "Sample":
+        if data.get("_type") == "Sample":
+            data = data["data"]
         sample = Sample(
             sample_id=data["sample_id"],
             file_path=data["file_path"],
             sample_uid=data.get("sample_uid", str(uuid4())),
             metadata=data.get("metadata", {}),
             run_metrics=data.get("run_metrics", {}),
-            suppressed_peaks=data.get("suppressed_peaks", {}),
+            suppressed_peaks={
+                channel: [
+                    (float(position), float(intensity)) for position, intensity in peaks
+                ]
+                for channel, peaks in (data.get("suppressed_peaks") or {}).items()
+            },
         )
 
         if "fsa_data" in data and data["fsa_data"]:
             sample.fsa_data = {
-                "name": data["fsa_data"]["name"],
-                "smap": np.array(data["fsa_data"]["smap"]),
+                "name": data["fsa_data"].get("name", sample.sample_id),
+                "smap": np.array(data["fsa_data"]["smap"], dtype=float),
                 "channels": {
-                    k: np.array(v) for k, v in data["fsa_data"]["channels"].items()
+                    k: np.array(v, dtype=float)
+                    for k, v in data["fsa_data"]["channels"].items()
                 },
             }
 
-        if "peaks" in data:
+        if data.get("peaks") is not None:
             sample.peaks = {
                 k: [Peak.from_dict(p) for p in v] for k, v in data["peaks"].items()
             }
 
-        if "marker_results" in data:
+        if data.get("marker_results") is not None:
             sample.marker_results = {
                 k: GenotypeResult.from_dict(v) if isinstance(v, dict) else v
                 for k, v in data["marker_results"].items()
@@ -80,5 +93,5 @@ class Sample:
         return sample
 
     @property
-    def dict(self):
+    def dict(self) -> Dict[str, Any]:
         return self.to_dict()

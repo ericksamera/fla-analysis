@@ -1,11 +1,13 @@
 # interface/backend/session.py
 
+from typing import Any
+
 import streamlit as st
 import pandas as pd
 
 
-def initialize_session_state():
-    defaults = {
+def initialize_session_state() -> None:
+    defaults: dict[str, Any] = {
         "samples": {},  # {sample_id: Sample}
         "marker_list": [],  # list of marker dicts
         "config": None,  # GlobalConfig instance

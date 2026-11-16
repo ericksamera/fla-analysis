@@ -51,8 +51,6 @@ def run():
 
     # Aggregate sample metadata
     rows = []
-    all_populations = set()
-    all_keys = {"Sample Name", "Population"}
 
     for sample in st.session_state.samples.values():
         sid = sample.sample_id
@@ -60,8 +58,6 @@ def run():
 
         meta.setdefault("Sample Name", sid.split("_")[0])
         meta.setdefault("Population", "Unknown")
-
-        all_populations.add(meta["Population"])
 
         rows.append(
             {
@@ -97,12 +93,14 @@ def run():
             uid = row["UID"]
             for s in st.session_state.samples.values():
                 if s.sample_uid == uid:
-                    s.metadata["Sample Name"] = row["Sample Name"]
-                    s.metadata["Population"] = row["Population"]
+                    s.metadata.update(
+                        {
+                            key: row[key]
+                            for key in ("Sample Name", "Population")
+                            if pd.notna(row[key])
+                        }
+                    )
                     break
-            st.session_state.samples[sid].metadata = {
-                k: row[k] for k in ["Sample Name", "Population"] if pd.notna(row[k])
-            }
         st.success("Metadata updated.")
 
 

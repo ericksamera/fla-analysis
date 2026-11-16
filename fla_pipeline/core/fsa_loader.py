@@ -1,11 +1,11 @@
 # fla_pipeline/core/fsa_loader.py
 
-from typing import Dict
+from typing import Any, Dict
 from Bio import SeqIO
 import numpy as np
 
 
-def load_fsa(file_path: str) -> Dict:
+def load_fsa(file_path: str) -> Dict[str, Any]:
     """
     Loads an FSA file and extracts channel traces and size map.
 

@@ -36,12 +36,30 @@ def fst_section(genotype_df, marker_configs):
 
 
 def distance_settings():
+    saved_config = st.session_state.get("distance_config") or DistanceConfig()
+    metrics = ["bruvo", "nei"]
+    metric_index = (
+        metrics.index(saved_config.metric) if saved_config.metric in metrics else None
+    )
     with st.expander("Advanced Settings", expanded=False):
-        metric = st.selectbox("Distance metric", options=["bruvo", "nei"], index=0)
-        min_conf = st.slider("Min genotype confidence", 0.0, 1.0, 0.8, step=0.05)
-        min_samples = st.slider("Min sample count per marker", 1, 10, 2)
-        impute = st.checkbox("Enable imputation for missing genotypes", value=False)
-        debug_mode = st.checkbox("Enable debug logging", value=False)
+        if metric_index is None:
+            st.info(
+                f"Saved metric '{saved_config.metric}' is unavailable. Choose a supported metric."
+            )
+        metric = st.selectbox("Distance metric", options=metrics, index=metric_index)
+        min_conf = st.slider(
+            "Min genotype confidence", 0.0, 1.0, saved_config.min_confidence, step=0.05
+        )
+        min_samples = st.slider(
+            "Min sample count per marker",
+            1,
+            max(10, saved_config.min_sample_count),
+            saved_config.min_sample_count,
+        )
+        impute = st.checkbox(
+            "Enable imputation for missing genotypes", value=saved_config.impute_missing
+        )
+        debug_mode = st.checkbox("Enable debug logging", value=saved_config.debug_mode)
     return metric, min_conf, min_samples, impute, debug_mode
 
 
@@ -61,30 +79,37 @@ def run():
     marker_configs = {m.marker: m for m in marker_list}
     metadata = {sid: s.metadata for sid, s in samples.items()}
 
-    genotype_df["_Pop"] = genotype_df["sample_uid"].map(
-        lambda uid: (
-            samples[uid].metadata.get("Population", "Unknown")
-            if uid in samples
-            else "Unknown"
-        )
+    populations_by_uid = {
+        sample.sample_uid: sample.metadata.get("Population", "Unknown")
+        for sample in samples.values()
+    }
+    genotype_df["_Pop"] = (
+        genotype_df["sample_uid"].map(populations_by_uid).fillna("Unknown")
     )
 
     hwe_results = compute_hwe_stats(genotype_df, marker_configs)
 
     metric, min_conf, min_samples, impute, debug_mode = distance_settings()
 
-    if st.button("Recalculate Distance Matrix"):
-        cfg = DistanceConfig(
-            metric=metric,
-            min_confidence=min_conf,
-            min_sample_count=min_samples,
-            impute_missing=impute,
-            debug_mode=debug_mode,
+    if st.button("Recalculate Distance Matrix", disabled=metric is None):
+        if metric is None:
+            return
+        saved_config = st.session_state.get("distance_config") or DistanceConfig()
+        cfg = DistanceConfig.model_validate(
+            {
+                **saved_config.model_dump(),
+                "metric": metric,
+                "min_confidence": min_conf,
+                "min_sample_count": min_samples,
+                "impute_missing": impute,
+                "debug_mode": debug_mode,
+            }
         )
         calc = DistanceCalculator(
             genotype_matrix, marker_configs, sample_metadata=metadata
         )
         matrix = calc.compute_matrix(cfg)
+        st.session_state["distance_config"] = cfg
         st.session_state["distance_matrix"] = matrix
         st.session_state["distance_debug_log"] = calc.get_debug_log()
         st.session_state["included_markers"] = calc.get_included_markers()

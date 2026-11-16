@@ -7,8 +7,6 @@ from fla_pipeline.config.marker_config import MarkerConfig
 
 @st.dialog("Edit Marker Overrides", width="large")
 def edit_marker_overrides_dialog(marker_index: int):
-    marker = st.session_state.marker_list[marker_index]
-
     col_save, col_delete = st.columns([6, 2])
 
     with col_save:

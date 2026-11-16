@@ -26,6 +26,9 @@ class PeakVisualizerApp:
         st.markdown(f"**Sample:** `{self.sample.sample_id}`")
 
         self._init_sidebar()
+        if self.sample.fsa_data is None:
+            st.info("No FSA trace data available for this sample.")
+            return
         self._plot_total_trace()
         self._plot_per_channel()
 
@@ -67,13 +70,13 @@ class PeakVisualizerApp:
                 table_data = []
                 marker_configs = {m.marker: m for m in st.session_state.marker_list}
 
-                for marker_name, result in self.sample.marker_results.items():
-                    mcfg = marker_configs.get(marker_name, {})
+                for marker_name, result in (self.sample.marker_results or {}).items():
+                    mcfg = marker_configs.get(marker_name)
                     table_data.append(
                         {
                             "Marker": marker_name,
-                            "Dye": mcfg.channel,
-                            "Repeat": mcfg.repeat_unit,
+                            "Dye": mcfg.channel if mcfg is not None else "—",
+                            "Repeat": mcfg.repeat_unit if mcfg is not None else "—",
                             "Genotype": (
                                 "/".join(map(str, result.alleles))
                                 if result.alleles
@@ -98,7 +101,10 @@ class PeakVisualizerApp:
         st.plotly_chart(fig, use_container_width=True)
 
     def _plot_per_channel(self):
-        channels = self.sample.fsa_data["channels"]
+        fsa_data = self.sample.fsa_data
+        if fsa_data is None:
+            return
+        channels = fsa_data["channels"]
 
         with st.expander("Per-channel traces"):
             for ch in channels:
