@@ -124,22 +124,27 @@ def run():
 
         export_section(samples, genotype_df)
 
-    calc = DistanceCalculator(genotype_matrix, marker_configs, sample_metadata=metadata)
-    coords_array, explained = calc.perform_pcoa(matrix)
-    coords_df = pd.DataFrame(coords_array, columns=["PCoA1", "PCoA2"])
-    coords_df.index = matrix.index
+    if len(matrix) < 2:
+        st.info("PCoA needs at least two samples with genotype results.")
+    else:
+        calc = DistanceCalculator(
+            genotype_matrix, marker_configs, sample_metadata=metadata
+        )
+        coords_array, explained = calc.perform_pcoa(matrix)
+        coords_df = pd.DataFrame(coords_array, columns=["PCoA1", "PCoA2"])
+        coords_df.index = matrix.index
 
-    meta_keys = sorted(
-        {"Population", "Sample Name"}
-        | {k for s in samples.values() for k in s.metadata.keys()}
-    )
-    color_by = st.selectbox(
-        "Color PCoA by metadata field", options=["None"] + meta_keys, index=0
-    )
-    color_field = color_by if color_by != "None" else None
+        meta_keys = sorted(
+            {"Population", "Sample Name"}
+            | {k for s in samples.values() for k in s.metadata.keys()}
+        )
+        color_by = st.selectbox(
+            "Color PCoA by metadata field", options=["None"] + meta_keys, index=0
+        )
+        color_field = color_by if color_by != "None" else None
 
-    fig = plot_pcoa(coords_df, metadata=metadata, color_by=color_field)
-    st.plotly_chart(fig, use_container_width=True)
+        fig = plot_pcoa(coords_df, metadata=metadata, color_by=color_field)
+        st.plotly_chart(fig, use_container_width=True)
 
     st.subheader("🧬 Included Markers")
     with st.expander("Marker filter results", expanded=False):

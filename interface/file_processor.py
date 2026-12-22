@@ -2,7 +2,11 @@
 
 from interface.ui_upload import upload_file_ui
 from interface.ui_marker_config import marker_config_ui
-from interface.ui_global_config import instantiate_global_config, global_config_ui
+from interface.ui_global_config import (
+    PLOIDY_LABELS,
+    global_config_ui,
+    instantiate_global_config,
+)
 
 import streamlit as st
 import pandas as pd
@@ -24,7 +28,7 @@ def run():
 
     with config_col:
         st.subheader("Marker Configuration")
-        marker_config_ui()
+        markers_valid = marker_config_ui()
 
     instantiate_global_config()
 
@@ -32,7 +36,12 @@ def run():
         "Run Genotype Calling",
         type="primary",
         use_container_width=True,
-        disabled=not (st.session_state.samples and st.session_state.marker_list),
+        disabled=not (
+            st.session_state.samples
+            and st.session_state.marker_list
+            and markers_valid
+            and st.session_state.config.ploidy in PLOIDY_LABELS
+        ),
     ):
         with st.spinner("Processing all uploaded samples..."):
             normalize_session_state()

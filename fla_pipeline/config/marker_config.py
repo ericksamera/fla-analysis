@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, Field, model_validator
 from typing import Optional, Tuple, Dict, Any
+from uuid import uuid4
 from fla_pipeline.config.global_config import GlobalConfig
 
 
@@ -13,6 +14,9 @@ class MarkerConfig(BaseModel):
     stutter_direction: Optional[str] = "both"
     overrides: Optional[Dict[str, Any]] = None
     binning_enabled: bool = True
+    # Identifies the marker within a running session. Excluded from exports so
+    # saved marker configs and sessions keep their existing format.
+    marker_uid: str = Field(default_factory=lambda: str(uuid4()), exclude=True)
 
     def merged_with_global(self, global_cfg: GlobalConfig) -> Dict[str, Any]:
         base = global_cfg.model_dump()
@@ -28,6 +32,8 @@ class MarkerConfig(BaseModel):
             raise ValueError(
                 f"Marker '{self.marker}': bins must be in ascending order."
             )
+        if self.bins[0] < 0:
+            raise ValueError(f"Marker '{self.marker}': bins cannot be negative.")
         if self.binning_enabled:
             if not self.bins:
                 raise ValueError(

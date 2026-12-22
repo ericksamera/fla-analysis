@@ -4,9 +4,20 @@ import streamlit as st
 import json
 from fla_pipeline.config.marker_config import MarkerConfig
 
+DYE_CHANNELS = ["6-FAM", "VIC", "NED", "PET"]
+
+
+def next_marker_name(markers: list[MarkerConfig]) -> str:
+    """Return the first default name not already used by another marker."""
+    used = {m.marker for m in markers}
+    number = len(markers) + 1
+    while f"Marker{number}" in used:
+        number += 1
+    return f"Marker{number}"
+
 
 @st.dialog("Edit Marker Overrides", width="large")
-def edit_marker_overrides_dialog(marker_index: int):
+def edit_marker_overrides_dialog(marker_uid: str):
     col_save, col_delete = st.columns([6, 2])
 
     with col_save:
@@ -17,9 +28,11 @@ def edit_marker_overrides_dialog(marker_index: int):
             "Delete Marker",
             use_container_width=True,
             type="primary",
-            key=f"delete_marker_{marker_index}",
+            key=f"delete_marker_{marker_uid}",
         ):
-            del st.session_state.marker_list[marker_index]
+            st.session_state.marker_list = [
+                m for m in st.session_state.marker_list if m.marker_uid != marker_uid
+            ]
             st.rerun()
 
 
@@ -60,7 +73,9 @@ def markers_upload_dialog():
             st.error(f"Error parsing marker config: {e}")
 
 
-def marker_config_ui():
+def marker_config_ui() -> bool:
+    """Render the marker editor. Returns False while any bin range is invalid."""
+    all_valid = True
     col_upload, col_download, col_filename = st.columns([1, 1, 4])
 
     with col_upload:
@@ -97,37 +112,61 @@ def marker_config_ui():
         height=300 if st.session_state.marker_list else "content",
         border=False,
     ):
-        for i, marker in enumerate(st.session_state.marker_list):
+        for marker in st.session_state.marker_list:
+            uid = marker.marker_uid
             cols = st.columns([2, 2, 1, 1, 1, 2], vertical_alignment="bottom")
 
             marker.marker = cols[0].text_input(
-                "Marker", value=marker.marker, key=f"marker_{i}"
+                "Marker", value=marker.marker, key=f"marker_{uid}"
             )
+            # Keep an unrecognized imported dye visible so it can be corrected.
+            channels = list(DYE_CHANNELS)
+            if marker.channel not in channels:
+                channels.append(marker.channel)
             marker.channel = cols[1].selectbox(
                 "Channel",
-                ["6-FAM", "VIC", "NED", "PET"],
-                index=["6-FAM", "VIC", "NED", "PET"].index(marker.channel),
-                key=f"channel_{i}",
+                channels,
+                index=channels.index(marker.channel),
+                key=f"channel_{uid}",
             )
             marker.repeat_unit = cols[2].number_input(
-                "Repeat", 1, 10, value=marker.repeat_unit or 1, key=f"repeat_{i}"
+                "Repeat",
+                min_value=1,
+                value=marker.repeat_unit or 1,
+                key=f"repeat_{uid}",
             )
             min_bin = cols[3].number_input(
-                "Min", 30, 500, value=marker.bins[0], key=f"bmin_{i}"
+                "Min", min_value=0, value=marker.bins[0], key=f"bmin_{uid}"
             )
             max_bin = cols[4].number_input(
-                "Max", 30, 500, value=marker.bins[1], key=f"bmax_{i}"
+                "Max", min_value=0, value=marker.bins[1], key=f"bmax_{uid}"
             )
-            marker.bins = (min_bin, max_bin)
+            bins_valid = min_bin <= max_bin
+            if bins_valid:
+                marker.bins = (min_bin, max_bin)
+            else:
+                all_valid = False
 
             with cols[5]:
                 if st.button(
                     "",
-                    key=f"edit_overrides_{i}",
+                    key=f"edit_overrides_{uid}",
                     icon=":material/settings:",
                     use_container_width=True,
                 ):
-                    edit_marker_overrides_dialog(i)
+                    edit_marker_overrides_dialog(uid)
+
+            if not bins_valid:
+                st.error(
+                    f"{marker.marker}: Min ({min_bin}) is above Max ({max_bin}). "
+                    f"The last valid range, {marker.bins[0]}–{marker.bins[1]}, "
+                    "is kept until this is corrected."
+                )
+            if marker.channel not in DYE_CHANNELS:
+                st.warning(
+                    f"{marker.marker}: unknown dye '{marker.channel}'. "
+                    f"Choose one of {', '.join(DYE_CHANNELS)}."
+                )
 
     # Add/Delete controls
     if st.session_state.marker_list:
@@ -140,7 +179,7 @@ def marker_config_ui():
             ):
                 st.session_state.marker_list.append(
                     MarkerConfig(
-                        marker=f"Marker{len(st.session_state.marker_list)+1}",
+                        marker=next_marker_name(st.session_state.marker_list),
                         channel="6-FAM",
                         repeat_unit=3,
                         bins=(180, 240),
@@ -171,3 +210,5 @@ def marker_config_ui():
                 )
             )
             st.rerun()
+
+    return all_valid

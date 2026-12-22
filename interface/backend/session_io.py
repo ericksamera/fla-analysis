@@ -13,14 +13,23 @@ from fla_pipeline.config.distance_config import DistanceConfig
 from fla_pipeline.utils.table_builders import build_genotype_results_df
 
 
+def _rebuild_marker(marker: Any) -> MarkerConfig:
+    """Recreate a marker with the *current* MarkerConfig class, keeping its UID."""
+    if not hasattr(marker, "model_dump"):
+        return MarkerConfig(**marker)
+    data = marker.model_dump()
+    uid = getattr(marker, "marker_uid", None)
+    if uid:
+        data["marker_uid"] = uid
+    return MarkerConfig(**data)
+
+
 def normalize_session_state() -> None:
     """Ensure key session_state entries are the correct object types."""
 
     if "marker_list" in st.session_state:
         st.session_state["marker_list"] = [
-            # recreate every entry with the *current* MarkerConfig class
-            MarkerConfig(**(m.model_dump() if hasattr(m, "model_dump") else m))
-            for m in st.session_state["marker_list"]
+            _rebuild_marker(m) for m in st.session_state["marker_list"]
         ]
     if "config" in st.session_state and isinstance(st.session_state["config"], dict):
         st.session_state["config"] = GlobalConfig(**st.session_state["config"])
