@@ -3,8 +3,10 @@ import plotly.graph_objects as go
 
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
+from fla_pipeline.core.peak_binner import reading_range
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
+from fla_pipeline.review import Candidate
 from interface.plotting.trace_regions import find_suppressed_regions
 
 COLOR_MAP = {
@@ -16,22 +18,20 @@ COLOR_MAP = {
 }
 
 
+MOST_BIN_LABELS = 24
+
+
 def _get_trace_x(trace, smap):
     if len(smap) == len(trace) and len(smap) > 0:
         return smap, "Size (bp)", True
     return np.arange(len(trace), dtype=float), "Scan index", False
 
 
-def _tolerated_range(marker: MarkerConfig, config: GlobalConfig) -> tuple[int, int]:
-    tolerance = config.bin_tolerance * (marker.repeat_unit or 1)
-    return marker.bins[0] - tolerance, marker.bins[1] + tolerance
-
-
 def _add_marker_region(
     fig: go.Figure, marker: MarkerConfig, config: GlobalConfig
 ) -> None:
-    """Shade the bins, then the wider range that includes the tolerance."""
-    for low, high in (marker.bins, _tolerated_range(marker, config)):
+    """Shade the range, then the wider one in which peaks are still read."""
+    for low, high in (marker.bins, reading_range(marker, config)):
         fig.add_vrect(
             x0=low,
             x1=high,
@@ -184,7 +184,7 @@ def make_per_channel_figure(
             for m in marker_list:
                 if m.channel != ch:
                     continue
-                low, high = _tolerated_range(m, config)
+                low, high = reading_range(m, config)
                 if low <= p.position <= high:
                     matched.append(m.marker)
             marker_note = ", ".join(matched) if matched else "—"
@@ -247,7 +247,7 @@ def _get_max_visible_peak_in_regions(
     for marker in marker_list:
         if target_channel and marker.channel != target_channel:
             continue
-        low, high = _tolerated_range(marker, config)
+        low, high = reading_range(marker, config)
         heights += [
             p.intensity
             for p in peaks_by_channel.get(marker.channel, [])
@@ -256,29 +256,50 @@ def _get_max_visible_peak_in_regions(
     return max(heights)
 
 
+def add_bins(fig: go.Figure, marker: MarkerConfig, low: float, high: float) -> None:
+    """Draw a line at each bin and label the axis with allele names."""
+    ladder = marker.active_ladder
+    if ladder is None:
+        return
+    bins = ladder.bins_between(low, high)
+    every = len(bins) // MOST_BIN_LABELS + 1
+    fig.update_xaxes(
+        title="Allele",
+        tickmode="array",
+        tickvals=list(bins.values()),
+        ticktext=[str(name) if i % every == 0 else "" for i, name in enumerate(bins)],
+        showgrid=True,
+        gridcolor="rgba(128, 128, 128, 0.25)",
+    )
+
+
 def make_review_figure(
     sample: Sample,
     marker: MarkerConfig,
     config: GlobalConfig,
-    candidates: dict[int, Peak],
+    candidates: dict[int, Candidate],
     picks: list[int],
+    other_dyes: bool = False,
+    zoom: bool = False,
 ) -> go.Figure:
-    """One marker in one sample. Peaks carry their allele size as customdata."""
+    """One marker in one sample. Peaks carry their allele name as customdata.
+
+    `zoom` fits the height to the smaller peaks, so tall ones run off the top.
+    """
     data = sample.trace
     if data is None:
         raise ValueError(f"Sample '{sample.sample_id}' has no FSA trace data.")
-    smap = data.smap
-    trace = data.channels.get(marker.channel, np.array([]))
-    settings = marker.merged_with_global(config)
-    repeat = marker.repeat_unit or 1
-    pad = repeat * (settings["bin_extend"] + settings["bin_tolerance"])
-    low, high = marker.bins[0] - pad, marker.bins[1] + pad
+    config = GlobalConfig(**marker.merged_with_global(config))
+    low, high = reading_range(marker, config)
     color = COLOR_MAP.get(marker.channel, "gray")
 
-    # Only the visible part of the trace is sent to the browser.
-    length = min(len(smap), len(trace))
-    visible = (smap[:length] >= low) & (smap[:length] <= high)
-    x, y = smap[:length][visible], trace[:length][visible]
+    def visible(dye: str) -> tuple[np.ndarray, np.ndarray]:
+        # Only the visible part of the trace is sent to the browser.
+        trace = data.channels.get(dye, np.array([]))
+        length = min(len(data.smap), len(trace))
+        smap = data.smap[:length]
+        inside = (smap >= low) & (smap <= high)
+        return smap[inside], trace[:length][inside]
 
     fig = go.Figure()
     fig.add_vrect(
@@ -289,34 +310,74 @@ def make_review_figure(
         layer="below",
         line_width=0,
     )
+    for dye in data.channels if other_dyes else []:
+        if dye != marker.channel:
+            x, y = visible(dye)
+            fig.add_trace(
+                go.Scatter(
+                    x=x,
+                    y=y,
+                    mode="lines",
+                    name=dye,
+                    line=dict(color=COLOR_MAP.get(dye, "gray"), width=1, dash="dot"),
+                    opacity=0.6,
+                    hoverinfo="skip",
+                )
+            )
+    x, y = visible(marker.channel)
     fig.add_trace(
-        go.Scatter(x=x, y=y, mode="lines", line=dict(color=color), hoverinfo="skip")
+        go.Scatter(
+            x=x,
+            y=y,
+            mode="lines",
+            name=marker.channel,
+            line=dict(color=color),
+            hoverinfo="skip",
+        )
     )
+
+    heights = sorted(c.intensity for c in candidates.values())
+    top = max([*heights, y.max(initial=0.0), 100.0])
+    if zoom and len(heights) > 1:
+        top = max(heights[-1] * 0.25, 100.0)
     sizes = list(candidates)
+    colors = ["gray" if candidates[s].ignored else color for s in sizes]
     fig.add_trace(
         go.Scatter(
             x=[candidates[s].position for s in sizes],
-            y=[candidates[s].intensity for s in sizes],
+            # Peaks taller than the view stay clickable at its top edge.
+            y=[min(candidates[s].intensity, top) for s in sizes],
             customdata=sizes,
             mode="markers+text",
             text=[f"<b>{s}</b>" if s in picks else str(s) for s in sizes],
             textposition="top center",
             marker=dict(
-                size=[15 if s in picks else 11 for s in sizes],
-                color=[color if s in picks else "white" for s in sizes],
-                line=dict(color=color, width=2),
+                size=[16 if s in picks else 12 for s in sizes],
+                color=[c if s in picks else "white" for s, c in zip(sizes, colors)],
+                line=dict(color=colors, width=2),
             ),
-            hovertemplate="%{customdata} bp · height %{y:,.0f}<extra></extra>",
+            hovertext=[
+                f"{s} · measured {c.position:.2f} bp · height {c.intensity:,.0f}"
+                + (f"<br>Not used: {c.ignored}" if c.ignored else "")
+                for s, c in candidates.items()
+            ],
+            hoverinfo="text",
+            showlegend=False,
         )
     )
-    top = max([*(p.intensity for p in candidates.values()), y.max(initial=0.0), 100.0])
+    if config.min_peak_height < top:
+        fig.add_hline(
+            y=config.min_peak_height, line=dict(color="gray", width=1, dash="dash")
+        )
     fig.update_layout(
-        height=270,
+        height=360,
         margin=dict(t=10, b=10, l=10, r=10),
-        showlegend=False,
+        showlegend=other_dyes,
+        legend=dict(orientation="h", y=1.02, yanchor="bottom"),
         xaxis=dict(title="Size (bp)", range=[low, high], fixedrange=True),
         yaxis=dict(title="Height", range=[0, top * 1.18], fixedrange=True),
         clickmode="event+select",
         dragmode=False,
     )
+    add_bins(fig, marker, low, high)
     return fig

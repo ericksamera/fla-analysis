@@ -8,7 +8,7 @@ from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
-from fla_pipeline.pipeline import process_sample
+from fla_pipeline.pipeline import process_samples
 
 
 @pytest.mark.parametrize(
@@ -84,7 +84,7 @@ def test_pipeline_reuses_trace_data_with_empty_peaks() -> None:
     sample.peaks = {}
     marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(100, 120))
 
-    process_sample(sample, GlobalConfig(), [marker])
+    process_samples([sample], GlobalConfig(), [marker])
 
     assert sample.marker_results is not None
     assert sample.marker_results["M"].alleles == []
@@ -106,11 +106,11 @@ def test_pipeline_redetects_cached_traces_when_threshold_changes() -> None:
     )
     marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(6, 12))
 
-    process_sample(sample, GlobalConfig(min_peak_height=2_000), [marker])
+    process_samples([sample], GlobalConfig(min_peak_height=2_000), [marker])
     assert sample.marker_results is not None
     assert sample.marker_results["M"].alleles == []
 
-    process_sample(sample, GlobalConfig(min_peak_height=1_000), [marker])
+    process_samples([sample], GlobalConfig(min_peak_height=1_000), [marker])
     assert sample.marker_results["M"].alleles == [8, 8]
     assert sample.peaks is not None
     assert [peak.intensity for peak in sample.peaks["VIC"]] == [1_500.0]

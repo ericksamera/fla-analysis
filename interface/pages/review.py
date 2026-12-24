@@ -8,8 +8,8 @@ from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.export.tables import review_table
 from fla_pipeline.models.call import genotype_text
-from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
+from interface.components.calling import changed_calls_notice, outdated_notice
 from interface.components.review_actions import (
     Item,
     complete_genotype,
@@ -130,7 +130,10 @@ def review_panel(
     suffix = f"{sample.sample_uid}_{marker.marker_uid}_{nonce}"
     picks_key, note_key = f"picks_{suffix}", f"note_{suffix}"
 
-    candidates: dict[int, Peak] = {}
+    if status in (review.CHECK, review.FAILED) and result.qc_flags:
+        st.markdown(f":material/flag: **{result.qc_flags[0]}**")
+
+    candidates: dict[int, review.Candidate] = {}
     if sample.trace is not None:
         candidates = review.candidate_peaks(sample, marker, config)
     current = list(dict.fromkeys(result.alleles))
@@ -141,23 +144,33 @@ def review_panel(
         st.info("This sample has no trace data.")
     else:
         plot_key = f"plot_{suffix}_{st.session_state.get('plot_nonce', 0)}"
+        with st.container(horizontal=True):
+            zoom = st.toggle("Zoom in on small peaks", key="review_zoom")
+            other_dyes = st.toggle("Show other dyes", key="review_other_dyes")
         st.plotly_chart(
-            make_review_figure(sample, marker, config, candidates, picks),
+            make_review_figure(
+                sample, marker, config, candidates, picks, other_dyes, zoom
+            ),
             key=plot_key,
             on_select=lambda: toggle_peak(plot_key, picks_key, ploidy),
             selection_mode="points",
             config={"displayModeBar": False},
         )
 
-    options = sorted({*candidates, *current})
+    # The buttons depend on the choices below, but belong right under the plot.
+    actions = st.container()
+    # Ignored peaks can be clicked in the plot; listing them all would be clutter.
+    used = {size for size, c in candidates.items() if not c.ignored}
+    options = sorted({*used, *current, *picks})
     if options:
         st.pills(
-            "Alleles (click peaks in the plot, or choose here)",
+            "Alleles (click peaks in the plot, or choose here; gray peaks were ignored)",
             options,
             selection_mode="multi",
             key=picks_key,
             format_func=lambda size: (
                 f"{size} bp · {candidates[size].intensity:,.0f}"
+                + (" (ignored)" if candidates[size].ignored else "")
                 if size in candidates
                 else f"{size} bp"
             ),
@@ -179,12 +192,17 @@ def review_panel(
         st.error(str(error))
 
     changed = bool(chosen) and chosen != result.alleles
-    tallest = max(candidates, key=lambda s: candidates[s].intensity, default=None)
+    # Peaks that calling ignored come last, however tall.
+    tallest = max(
+        candidates,
+        key=lambda s: (not candidates[s].ignored, candidates[s].intensity),
+        default=None,
+    )
 
     def save_args(alleles: list[int]) -> tuple:
         return (item, alleles, note_key, after_saving)
 
-    with st.container(horizontal=True):
+    with actions.container(horizontal=True):
         st.button(
             (f"Accept {genotype_text(result.alleles)}" if result.alleles else "Accept"),
             key="review_accept",
@@ -220,7 +238,7 @@ def review_panel(
             on_click=save_call,
             args=save_args([]),
         )
-    with st.container(horizontal=True):
+    with actions.container(horizontal=True):
         st.button(
             "Previous",
             key="review_previous",
@@ -287,11 +305,8 @@ def run() -> None:
             f"{uncalled} sample{'s have' if uncalled > 1 else ' has'} not been called "
             "yet. Run genotype calling again to include them."
         )
-    if current_project.calls_are_outdated:
-        st.warning(
-            "Markers or settings have changed since these calls were made. Run "
-            "genotype calling again to update them. Your reviews will be kept."
-        )
+    outdated_notice()
+    changed_calls_notice()
 
     header = st.container(horizontal=True, vertical_alignment="bottom")
     # Widget state is dropped when leaving the page, so keep a copy of each value.

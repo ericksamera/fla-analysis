@@ -1,0 +1,96 @@
+"""Reasons to have a person check a call, however clear its peaks look.
+
+A wrong call with a high confidence is never seen by anyone. When in doubt, add a
+reason here: it sends the call to review and is shown beside the trace.
+"""
+
+from collections.abc import Iterable, Iterator
+
+from fla_pipeline.config.global_config import GlobalConfig
+from fla_pipeline.config.marker_config import MarkerConfig
+from fla_pipeline.core.peak_binner import BinnedPeaks, reading_range
+from fla_pipeline.models.genotype import GenotypeResult
+from fla_pipeline.models.peak import Peak
+
+# An ignored peak at least this tall, relative to the allele, may be a weak allele.
+FAINT_ALLELE = 0.15
+# Two alleles of one sample can differ about this much in height.
+ALLELE_BALANCE = 0.5
+
+
+def reasons_to_check(
+    genotype: GenotypeResult,
+    binned: BinnedPeaks,
+    marker: MarkerConfig,
+    config: GlobalConfig,
+    suppressed: Iterable[tuple[float, float]] = (),
+) -> Iterator[str]:
+    called = [p for p in binned.kept if round(p.position) in genotype.alleles]
+    for peak in called:
+        if peak.doubt:
+            yield f"The {peak.position:.0f} bp peak {peak.doubt}."
+
+    tallest = max((p.intensity for p in called), default=0.0)
+    low, high = reading_range(marker, config)
+    for size, height in suppressed:
+        if low <= size <= high and height >= config.relative_peak_threshold * tallest:
+            yield f"A peak at {size:.1f} bp was removed as pull-up from another dye."
+
+    if not called:
+        return
+    if config.ploidy == 1:
+        yield from _haploid(called[0], binned, marker, config)
+    elif len(set(genotype.alleles)) == 1:
+        yield from _homozygous(called[0], binned, marker, config)
+
+
+def _haploid(
+    allele: Peak, binned: BinnedPeaks, marker: MarkerConfig, config: GlobalConfig
+) -> Iterator[str]:
+    for peak in binned.kept:
+        ratio = peak.intensity / allele.intensity
+        stutter = _is_stutter_position(peak, allele, marker, binned)
+        if peak is not allele and not (
+            stutter and ratio <= config.stutter_ratio_threshold
+        ):
+            yield (
+                f"This haploid sample has a second peak at {peak.position:.0f} bp "
+                f"({ratio:.0%} of the called one)."
+            )
+
+
+def _homozygous(
+    allele: Peak, binned: BinnedPeaks, marker: MarkerConfig, config: GlobalConfig
+) -> Iterator[str]:
+    for peak in binned.faint:
+        ratio = peak.intensity / allele.intensity
+        if ratio >= FAINT_ALLELE and not _is_stutter_position(
+            peak, allele, marker, binned
+        ):
+            yield (
+                f"An ignored peak at {peak.position:.0f} bp ({ratio:.0%} of the called "
+                "one) could be a weak second allele."
+            )
+    if allele.intensity * ALLELE_BALANCE < config.min_peak_height:
+        yield (
+            f"The only allele is weak ({allele.intensity:,.0f}), so a second one could "
+            f"be hidden below the minimum height ({config.min_peak_height:,})."
+        )
+
+
+def _is_stutter_position(
+    peak: Peak, allele: Peak, marker: MarkerConfig, binned: BinnedPeaks
+) -> bool:
+    """One or two repeats shorter, one longer, or the shoulder of the allele."""
+    distance = round(peak.position - allele.position)
+    repeat = marker.repeat_unit
+    if abs(distance) <= 1 or repeat is None:
+        return abs(distance) <= 1
+    if distance == -2 * repeat:
+        # Stutter fades with each repeat, so the first step must be the taller one.
+        return any(
+            round(p.position - allele.position) == -repeat
+            and p.intensity > peak.intensity
+            for p in [*binned.kept, *binned.faint]
+        )
+    return distance in (-repeat, repeat)

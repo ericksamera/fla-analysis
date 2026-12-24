@@ -1,12 +1,13 @@
 import streamlit as st
 
+from interface.components.calling import run_calling
 from interface.components.markers import marker_config_ui
 from interface.components.settings import (
     PLOIDY_LABELS,
     global_config_ui,
 )
 from interface.components.upload import upload_file_ui
-from interface.session import forget_review_position, project
+from interface.session import project
 
 
 def run():
@@ -34,9 +35,7 @@ def run():
             and current.config.ploidy in PLOIDY_LABELS
         ),
     ):
-        with st.spinner("Processing all uploaded samples..."):
-            current.call_all()
-        forget_review_position()
+        run_calling()
         st.session_state["open_results"] = True
         st.rerun()
     global_config_ui()

@@ -14,7 +14,7 @@ class GlobalConfig(BaseModel):
     min_peak_height: int = Field(default=1000, ge=0)
     min_peak_position: int = Field(default=5, ge=0)
     relative_peak_threshold: Fraction = 0.3
-    bin_tolerance: int = Field(default=1, ge=0)
+    # Peaks this many repeats outside the range are still read, but always reviewed.
     bin_extend: int = Field(default=2, ge=0)
     ratio_weight: NonNegative = 1.0
     stutter_weight: NonNegative = 1.0

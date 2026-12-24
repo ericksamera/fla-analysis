@@ -28,6 +28,8 @@ Sizes are read from the file, so `.fsa` files must already be sized.
 | Settings, their defaults and allowed ranges       | `fla_pipeline/config/`     |
 | File loading, peak detection, binning, saturation | `fla_pipeline/core/`       |
 | How peaks become a genotype, and its confidence   | `fla_pipeline/calling/`    |
+| Reasons to send a call to review                  | `calling/doubts.py`        |
+| Where bins are and what alleles are called        | `core/ladder.py`           |
 | The order of the steps                            | `fla_pipeline/pipeline.py` |
 | Manual review rules and history                   | `fla_pipeline/review.py`   |
 | Distances, HWE, FST                               | `fla_pipeline/analysis/`   |
@@ -39,8 +41,12 @@ Sizes are read from the file, so `.fsa` files must already be sized.
 | What the app remembers between clicks             | `interface/session.py`     |
 
 To add a calling strategy, subclass `BaseDiploidCaller` in `calling/callers.py`. To add
-an export format, subclass `ExporterBase` and list it in `export/__init__.py`. Statistics and exports take
-a list of `Call` objects from `Project.calls()`, never text such as `98/100`.
+an export format, subclass `ExporterBase` and list it in `export/__init__.py`. Statistics
+and exports take the `Call` objects from `Project.analysis_calls()`, which leaves out
+doubtful calls, so every result is based on the same ones.
+
+If a change can alter genotypes, raise `CALLING_RULES` in `pipeline.py`. Saved projects
+will then ask to be called again.
 
 ## Before committing
 

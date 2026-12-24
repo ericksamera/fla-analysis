@@ -41,7 +41,8 @@ def test_projects_saved_by_earlier_versions_still_open() -> None:
     project = Project.from_dict(data)
     assert len(project.calls()) == 2
     assert project.distance_config == DistanceConfig()
-    assert not project.calls_are_outdated
+    # Their calls were made by older rules.
+    assert project.calls_are_outdated
 
 
 def test_deleted_markers_leave_every_result() -> None:

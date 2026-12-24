@@ -174,3 +174,36 @@ def test_upload_reads_files_and_reports_missing_sizes(
     assert not app.exception
     assert project_in(app).samples["Leaf7_run1"].name == "Leaf7"
     assert "no fragment sizes" in app.warning[0].value
+
+
+def test_bins_page_shows_and_changes_bins() -> None:
+    samples = {
+        name: traced_sample(name, {size: 9_000, size + 6: 8_000})
+        for name, size in {"a": 100, "b": 102}.items()
+    }
+    project = Project(samples, [make_marker(bins=(90, 120))])
+    project.call_all()
+    app = open_page("bins", project=project)
+    assert len(app.get("plotly_chart")) == 1
+    app.number_input[0].set_value(200)
+    button(app, "Use these bins").click().run()
+    assert not app.exception
+    assert any("have changed" in w.value for w in app.warning)
+    button(app, "Call again").click().run()
+    assert not app.exception and not app.warning
+    ladder = project_in(app).markers[0].ladder
+    assert ladder is not None and ladder.fixed
+    assert min(project_in(app).calls()[0].alleles) >= 190
+
+
+def test_review_plot_options() -> None:
+    project = Project(
+        {"s": traced_sample("s", {100: 9_000, 110: 1_500})},
+        [make_marker(bins=(90, 120))],
+    )
+    project.call_all()
+    app = open_page("review", project=project)
+    assert any("weak second allele" in m.value for m in app.markdown)
+    for toggle in ("review_zoom", "review_other_dyes"):
+        app.toggle(key=toggle).set_value(True).run()
+        assert not app.exception

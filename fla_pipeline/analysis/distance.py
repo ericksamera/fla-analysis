@@ -43,7 +43,7 @@ def compute_distances(
         calls = {
             sample: results[marker]
             for sample, results in genotypes.items()
-            if marker in results and _is_usable(results[marker], config)
+            if marker in results and is_usable(results[marker], config)
         }
         enough = (
             not config.marker_exclusion_enabled or len(calls) >= config.min_sample_count
@@ -83,7 +83,8 @@ def compute_distances(
     )
 
 
-def _is_usable(result: GenotypeResult, config: DistanceConfig) -> bool:
+def is_usable(result: GenotypeResult, config: DistanceConfig) -> bool:
+    """Whether a call counts in any statistic or export."""
     return bool(result.alleles) and (
         not config.confidence_filter_enabled
         or result.confidence >= config.min_confidence

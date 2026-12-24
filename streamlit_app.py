@@ -52,7 +52,11 @@ def main() -> None:
         pages.append(page("peak_viewer", "Peak Viewer", "insights"))
     if project().called_samples:
         results_page = page("review", "Results & Review", "fact_check")
-        pages += [results_page, page("analysis", "Analysis", "analytics")]
+        pages += [
+            results_page,
+            page("bins", "Allele Bins", "align_vertical_bottom"),
+            page("analysis", "Analysis", "analytics"),
+        ]
 
     current_page = st.navigation({"Analysis Tools": pages})
     if st.session_state.pop("open_results", False) and results_page is not None:

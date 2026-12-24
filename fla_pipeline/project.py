@@ -1,16 +1,19 @@
 """A project: samples, markers and settings, with everything done to them together."""
 
 import json
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass, field, replace
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel
 
+from fla_pipeline.analysis.distance import is_usable
 from fla_pipeline.config import DistanceConfig, GlobalConfig, MarkerConfig
 from fla_pipeline.config.version import __VERSION__
 from fla_pipeline.models.call import Call
+from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.sample import Sample
-from fla_pipeline.pipeline import process_sample
+from fla_pipeline.pipeline import CALLING_RULES, process_samples
+from fla_pipeline.review import automatic_alleles
 
 
 class CallSettings(BaseModel):
@@ -18,15 +21,24 @@ class CallSettings(BaseModel):
 
     config: GlobalConfig
     markers: list[MarkerConfig]
+    rules: int = 0  # 0 in projects saved before this was recorded
 
     def match(self, config: GlobalConfig, markers: list[MarkerConfig]) -> bool:
         # Renaming a marker does not change its calls.
         def content(marker: MarkerConfig) -> dict[str, Any]:
             return marker.model_dump(exclude={"marker"})
 
-        return self.config == config and (
-            [content(m) for m in self.markers] == [content(m) for m in markers]
+        return (
+            self.rules == CALLING_RULES
+            and self.config == config
+            and [content(m) for m in self.markers] == [content(m) for m in markers]
         )
+
+
+class ChangedCall(NamedTuple):
+    call: Call
+    before: list[int]
+    after: list[int]
 
 
 class ProjectFile(BaseModel):
@@ -50,19 +62,31 @@ class Project:
 
     # --- Calling ---
 
-    def call_all(self) -> None:
-        for sample in self.samples.values():
-            process_sample(sample, self.config, self.markers)
+    def call_all(self) -> list[ChangedCall]:
+        """Call every sample. Returns automatic genotypes that are now different."""
+        before = {
+            (c.sample_id, c.marker): automatic_alleles(c.result) for c in self.calls()
+        }
+        self.markers = process_samples(
+            list(self.samples.values()), self.config, self.markers
+        )
         self.called_with = CallSettings(
             config=self.config.model_copy(deep=True),
             markers=[m.model_copy(deep=True) for m in self.markers],
+            rules=CALLING_RULES,
         )
+        return [
+            ChangedCall(call, old, automatic_alleles(call.result))
+            for call in self.calls()
+            if (old := before.get((call.sample_id, call.marker))) is not None
+            and old != automatic_alleles(call.result)
+        ]
 
     @property
     def calls_are_outdated(self) -> bool:
-        """True if markers or settings changed after the last run."""
-        return self.called_with is not None and not self.called_with.match(
-            self.config, self.markers
+        """True if markers, settings or the calling rules changed after the last run."""
+        return bool(self.called_samples) and not (
+            self.called_with and self.called_with.match(self.config, self.markers)
         )
 
     @property
@@ -83,6 +107,20 @@ class Project:
             for sample_id, sample in self.samples.items()
             for name in names
             if sample.marker_results and name in sample.marker_results
+        ]
+
+    def analysis_calls(self) -> list[Call]:
+        """The calls every statistic and export uses. Those left out are blank."""
+        return [
+            (
+                call
+                if is_usable(call.result, self.distance_config)
+                else replace(
+                    call,
+                    result=GenotypeResult.no_call(call.marker, "", "Left out"),
+                )
+            )
+            for call in self.calls()
         ]
 
     # --- Markers ---

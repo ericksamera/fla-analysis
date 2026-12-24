@@ -1,6 +1,10 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+# Confidence of a call that has a specific reason to be checked. It is below the
+# default review threshold, however clear the peaks look.
+DOUBTFUL = 0.6
+
 
 @dataclass
 class GenotypeResult:
@@ -27,6 +31,12 @@ class GenotypeResult:
             strategy=strategy,
             qc_flags=[reason],
         )
+
+    def add_doubt(self, reason: str) -> None:
+        """Send this call to review, and say why."""
+        if reason not in self.qc_flags:
+            self.qc_flags.insert(0, reason)
+        self.confidence = min(self.confidence, DOUBTFUL)
 
     def to_dict(self) -> dict[str, Any]:
         return {

@@ -23,7 +23,7 @@ def test_known_traces(
     peaks: dict[int, int], alleles: list[int], confidence: float
 ) -> None:
     sample = traced_sample("s", peaks)
-    pipeline.process_sample(sample, GlobalConfig(), [make_marker(bins=(90, 120))])
+    pipeline.process_samples([sample], GlobalConfig(), [make_marker(bins=(90, 120))])
     assert sample.marker_results is not None
     result = sample.marker_results["A"]
     assert result.alleles == alleles

@@ -1,26 +1,25 @@
-"""Run peak detection and genotype calling for one sample."""
+"""Run peak detection, binning and genotype calling."""
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import replace
 from typing import Any
 
 from fla_pipeline.calling.callers import get_diploid_caller
+from fla_pipeline.calling.doubts import reasons_to_check
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.fsa_loader import load_fsa
-from fla_pipeline.core.peak_binner import bin_peaks
-from fla_pipeline.core.peak_detector import detect_peaks
+from fla_pipeline.core.ladder import learn_ladder, sizes_for_ladder
+from fla_pipeline.core.peak_binner import bin_peaks, name_peaks
+from fla_pipeline.core.peak_detector import DetectedPeaks, detect_peaks
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
 from fla_pipeline.review import carry_over_reviews
 
-
-@dataclass
-class PipelineResult:
-    peaks: dict[str, list[Peak]]
-    suppressed_peaks: dict[str, list[tuple[float, float]]]
-    max_liz_intensity: float
-    genotypes: dict[str, GenotypeResult]
+# Raise this when the same trace can give a different genotype than before, so that
+# saved projects ask to be called again.
+CALLING_RULES = 2
 
 
 def call_marker(
@@ -28,23 +27,25 @@ def call_marker(
     marker: MarkerConfig,
     config: GlobalConfig,
     max_liz_intensity: float = 0.0,
+    suppressed: Iterable[tuple[float, float]] = (),
+    small: Iterable[Peak] = (),
 ) -> GenotypeResult:
     """Call one marker from all the peaks in its channel."""
     cfg = GlobalConfig(**marker.merged_with_global(config))
     if cfg.ploidy > 2:
         raise NotImplementedError("Polyploid genotype calling is not yet supported.")
-    if cfg.ploidy < 1:
-        raise ValueError("Invalid ploidy setting.")
 
-    if marker.binning_enabled:
-        peaks, bin_flags = bin_peaks(peaks, marker, cfg)
-    else:
-        bin_flags = ["Binning disabled; using raw peak positions."]
-
+    binned = bin_peaks(peaks, marker, cfg)
+    binned.faint += [
+        replace(peak, position=float(name))
+        for name, peak in name_peaks(small, marker, cfg).items()
+    ]
     genotype = get_diploid_caller(cfg.diploid_strategy).call_genotype(
-        peaks, marker, cfg, max_liz_intensity=max_liz_intensity
+        binned.kept, marker, cfg, max_liz_intensity=max_liz_intensity
     )
-    genotype.qc_flags = bin_flags + genotype.qc_flags
+    genotype.qc_flags = genotype.qc_flags + binned.flags
+    for reason in reasons_to_check(genotype, binned, marker, cfg, suppressed):
+        genotype.add_doubt(reason)
 
     if genotype.confidence < cfg.min_genotype_confidence:
         genotype.qc_flags.append(
@@ -59,48 +60,106 @@ def call_marker(
 
 def analyze_trace(
     trace: Trace, config: GlobalConfig, markers: list[MarkerConfig]
-) -> PipelineResult:
-    """Detect peaks and call every marker. Does not change its inputs."""
+) -> tuple[DetectedPeaks, dict[str, GenotypeResult]]:
+    """Detect peaks and call every marker, learning missing bins from this trace."""
+    found = find_peaks(trace, config)
+    markers = learn_ladders(markers, [found.peaks], config)
+    return found, call_markers(found, config, markers)
+
+
+def find_peaks(trace: Trace, config: GlobalConfig) -> DetectedPeaks:
     if config.ploidy > 2:
         raise NotImplementedError("Only diploid mode is implemented.")
-    peaks, max_liz_intensity, suppressed_peaks = detect_peaks(
-        trace.smap, trace.channels, config
-    )
-    genotypes = {
+    return detect_peaks(trace.smap, trace.channels, config)
+
+
+def learn_ladders(
+    markers: list[MarkerConfig],
+    samples: list[dict[str, list[Peak]]],
+    config: GlobalConfig,
+) -> list[MarkerConfig]:
+    """Copies of the markers, with bins fitted to the peaks of all samples."""
+    learned = []
+    for marker in markers:
+        cfg = GlobalConfig(**marker.merged_with_global(config))
+        sizes = [
+            size
+            for peaks in samples
+            for size in sizes_for_ladder(own_peaks(peaks, marker, markers), marker, cfg)
+        ]
+        learned.append(
+            marker.model_copy(update={"ladder": learn_ladder(sizes, marker)})
+        )
+    return learned
+
+
+def call_markers(
+    found: DetectedPeaks, config: GlobalConfig, markers: list[MarkerConfig]
+) -> dict[str, GenotypeResult]:
+    return {
         marker.marker: call_marker(
-            peaks.get(marker.channel, []), marker, config, max_liz_intensity
+            own_peaks(found.peaks, marker, markers),
+            marker,
+            config,
+            found.max_liz_intensity,
+            found.suppressed.get(marker.channel, []),
+            own_peaks(found.small, marker, markers),
         )
         for marker in markers
     }
-    return PipelineResult(peaks, suppressed_peaks, max_liz_intensity, genotypes)
 
 
-def _store_peaks(sample: Sample, result: PipelineResult) -> None:
+def own_peaks(
+    peaks: dict[str, list[Peak]], marker: MarkerConfig, markers: list[MarkerConfig]
+) -> list[Peak]:
+    """Peaks of the marker's dye, without those in a neighboring marker's range."""
+
+    def within(peak: Peak, other: MarkerConfig) -> bool:
+        return other.bins[0] <= peak.position <= other.bins[1]
+
+    neighbors = [m for m in markers if m.channel == marker.channel and m is not marker]
+    return [
+        peak
+        for peak in peaks.get(marker.channel, [])
+        if within(peak, marker) or not any(within(peak, m) for m in neighbors)
+    ]
+
+
+def store_peaks(sample: Sample, result: DetectedPeaks) -> None:
     sample.peaks = result.peaks
-    sample.suppressed_peaks = result.suppressed_peaks
+    sample.suppressed_peaks = result.suppressed
     sample.metadata["max_liz_intensity"] = result.max_liz_intensity
 
 
 def new_sample(sample_id: str, trace: Trace, config: GlobalConfig) -> Sample:
     """Start a sample from its trace, with peaks found but nothing called yet."""
     sample = Sample(sample_id, f"{sample_id}.fsa", trace=trace)
-    _store_peaks(sample, analyze_trace(trace, config, markers=[]))
+    store_peaks(sample, find_peaks(trace, config))
     sample.metadata["Sample Name"] = sample_id.split("_")[0]
     return sample
 
 
-def process_sample(
-    sample: Sample, config: GlobalConfig, markers: list[MarkerConfig]
-) -> None:
-    """Analyze a sample and store the results on it, keeping manual reviews."""
-    # Reuse raw traces, but apply the current detection settings on every run.
-    # A saved session may outlive the temporary file used during upload.
-    if sample.trace is None:
-        sample.trace = load_fsa(sample.file_path)
-    result = analyze_trace(sample.trace, config, markers)
-    carry_over_reviews(sample.marker_results, result.genotypes)
-    _store_peaks(sample, result)
-    sample.marker_results = result.genotypes
+def process_samples(
+    samples: list[Sample], config: GlobalConfig, markers: list[MarkerConfig]
+) -> list[MarkerConfig]:
+    """Call every sample, keeping manual reviews. Returns the markers with bins.
+
+    Bins are learned from all samples first, so the same allele gets the same name
+    in every sample.
+    """
+    results = []
+    for sample in samples:
+        # Reuse raw traces, but apply the current detection settings on every run.
+        if sample.trace is None:
+            sample.trace = load_fsa(sample.file_path)
+        results.append(find_peaks(sample.trace, config))
+    markers = learn_ladders(markers, [r.peaks for r in results], config)
+    for sample, result in zip(samples, results):
+        genotypes = call_markers(result, config, markers)
+        carry_over_reviews(sample.marker_results, genotypes)
+        store_peaks(sample, result)
+        sample.marker_results = genotypes
+    return markers
 
 
 def run_pipeline(
@@ -108,16 +167,16 @@ def run_pipeline(
 ) -> dict[str, Any]:
     """Analyze a file and return JSON-ready results for the command line."""
     trace = load_fsa(file_path)
-    result = analyze_trace(trace, config, markers)
+    found, genotypes = analyze_trace(trace, config, markers)
     return {
         "fsa_data": {"name": trace.name, "smap": trace.smap.tolist()},
         "detected_peaks": {
             channel: [p.to_dict() for p in peaks]
-            for channel, peaks in result.peaks.items()
+            for channel, peaks in found.peaks.items()
         },
         "marker_results": {
-            name: genotype.to_dict() for name, genotype in result.genotypes.items()
+            name: genotype.to_dict() for name, genotype in genotypes.items()
         },
-        "max_liz_intensity": result.max_liz_intensity,
-        "suppressed_peaks": result.suppressed_peaks,
+        "max_liz_intensity": found.max_liz_intensity,
+        "suppressed_peaks": found.suppressed,
     }

@@ -5,17 +5,23 @@ appended to a history, so a reviewed genotype can be traced back to its origin.
 """
 
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
-from fla_pipeline.core.peak_binner import bin_peaks
+from fla_pipeline.core.peak_binner import name_peaks, reading_range
+from fla_pipeline.core.peak_detector import channel_peaks
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
 
 DEFAULT_REVIEW_THRESHOLD = 0.8
+
+# Which peaks under the minimum height are offered to the reviewer.
+SMALLEST_CHOICE = 100.0
+MOST_SMALL_PEAKS = 6
 
 GOOD = "Good"
 CHECK = "Check"
@@ -154,32 +160,52 @@ def carry_over_reviews(
             _apply_alleles(result, list(old.alleles))
 
 
+@dataclass(frozen=True)
+class Candidate:
+    """A peak a person can choose as an allele."""
+
+    position: float
+    intensity: float
+    ignored: str = ""  # why calling did not consider it
+
+
 def candidate_peaks(
     sample: Sample, marker: MarkerConfig, config: GlobalConfig
-) -> dict[int, Peak]:
-    """Map each allele size that could be called to the raw peak behind it."""
-    peaks = (sample.peaks or {}).get(marker.channel, [])
-    settings = marker.merged_with_global(config)
-    cfg = GlobalConfig(**{**settings, "relative_peak_threshold": 0.0})
-    candidates: dict[int, Peak] = {}
-    if not marker.binning_enabled:
-        low, high = marker.bins
-        for peak in peaks:
-            if low <= peak.position <= high:
-                size = round(peak.position)
-                if (
-                    size not in candidates
-                    or peak.intensity > candidates[size].intensity
-                ):
-                    candidates[size] = peak
-        return dict(sorted(candidates.items()))
+) -> dict[int, Candidate]:
+    """Every peak that could be an allele, by name, including those calling ignored."""
+    cfg = GlobalConfig(**marker.merged_with_global(config))
+    detected = name_peaks((sample.peaks or {}).get(marker.channel, []), marker, cfg)
+    candidates = {n: Candidate(p.position, p.intensity) for n, p in detected.items()}
 
-    reach = (marker.repeat_unit or 1) * cfg.bin_tolerance
-    for binned in bin_peaks(peaks, marker, cfg)[0]:
-        candidates[round(binned.position)] = next(
-            p
-            for p in peaks
-            if p.intensity == binned.intensity
-            and abs(p.position - binned.position) <= reach
-        )
+    removed = [
+        Peak(size, height)
+        for size, height in (sample.suppressed_peaks or {}).get(marker.channel, [])
+    ]
+    for name, peak in name_peaks(removed, marker, cfg).items():
+        reason = "removed as pull-up from another dye"
+        candidates.setdefault(name, Candidate(peak.position, peak.intensity, reason))
+
+    for name, peak in _small_peaks(sample, marker, cfg).items():
+        reason = "below the minimum height"
+        candidates.setdefault(name, Candidate(peak.position, peak.intensity, reason))
     return dict(sorted(candidates.items()))
+
+
+def _small_peaks(
+    sample: Sample, marker: MarkerConfig, config: GlobalConfig
+) -> dict[int, Peak]:
+    """The clearest few peaks under the minimum height."""
+    if sample.trace is None or marker.channel not in sample.trace.channels:
+        return {}
+    smap, signal = sample.trace.smap, sample.trace.channels[marker.channel]
+    length = min(len(smap), len(signal))
+    low, high = reading_range(marker, config)
+    window = (smap[:length] >= low) & (smap[:length] <= high)
+    if window.sum() < 3:
+        return {}
+    smap, signal = smap[:length][window], signal[:length][window]
+    floor = max(SMALLEST_CHOICE, 0.05 * float(signal.max()))
+    found = channel_peaks(smap, signal, floor, config, min_prominence=floor / 2)
+    small = [p for p in found if p.intensity < config.min_peak_height]
+    small = sorted(small, key=lambda p: p.intensity, reverse=True)[:MOST_SMALL_PEAKS]
+    return name_peaks(small, marker, config)

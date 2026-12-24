@@ -10,6 +10,7 @@ class Peak:
     note: str = ""
     corrected_intensity: float | None = None
     width: float = 0.0
+    doubt: str = ""  # why a person should check a call that uses this peak
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -23,6 +24,7 @@ class Peak:
                 else None
             ),
             "width": float(self.width),
+            "doubt": self.doubt,
         }
 
     @staticmethod
@@ -38,4 +40,5 @@ class Peak:
                 else None
             ),
             width=float(data.get("width", 0.0)),
+            doubt=str(data.get("doubt") or ""),
         )

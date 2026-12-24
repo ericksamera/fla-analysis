@@ -31,6 +31,7 @@ def load_project(data: dict[str, Any]) -> None:
     """Validate a saved project, then replace the current one with it."""
     st.session_state["project"] = Project.from_dict(data)
     st.session_state.pop("unsaved_reviews", None)
+    st.session_state.pop("changed_calls", None)
     forget_review_position()
     set_notices(project_warnings(data))
 

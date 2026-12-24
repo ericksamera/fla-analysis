@@ -1,5 +1,6 @@
 """Builders and app drivers shared by the tests."""
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +43,7 @@ def open_page(
     return app
 
 
-def traced_sample(name: str, peaks: dict[int, int]) -> Sample:
+def traced_sample(name: str, peaks: Mapping[Any, int]) -> Sample:
     """A sample with Gaussian VIC peaks, given as {size: height}."""
     sizes = np.arange(80, 130, 0.1)
     trace = np.zeros_like(sizes)

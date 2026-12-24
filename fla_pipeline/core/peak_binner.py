@@ -1,79 +1,104 @@
-from collections import defaultdict
+"""Give a marker's peaks their allele names and set aside those that do not count."""
 
-import numpy as np
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.models.peak import Peak
 
+ON_BIN = 0.5  # bp from the center of a bin
+SPLIT_DISTANCE = 1.5  # bp; closer peaks are usually one allele with and without +A
+
+
+@dataclass
+class BinnedPeaks:
+    """Positions are allele names; `faint` peaks were too small to count."""
+
+    kept: list[Peak] = field(default_factory=list)
+    faint: list[Peak] = field(default_factory=list)
+    flags: list[str] = field(default_factory=list)
+
+
+def reading_range(marker: MarkerConfig, config: GlobalConfig) -> tuple[float, float]:
+    """The marker's range plus the margin in which peaks are still read."""
+    margin = config.bin_extend * (marker.repeat_unit or 1) + ON_BIN
+    return marker.bins[0] - margin, marker.bins[1] + margin
+
+
+def allele_name(size: float, marker: MarkerConfig) -> tuple[int, bool]:
+    """The allele at a measured size, and whether it is on one of the bins."""
+    ladder = marker.active_ladder
+    if ladder is None:
+        return round(size), True
+    name, offset = ladder.bin_of(size)
+    if abs(offset) <= ON_BIN:
+        return name, True
+    return name + round(offset), False
+
+
+def name_peaks(
+    peaks: Iterable[Peak], marker: MarkerConfig, config: GlobalConfig
+) -> dict[int, Peak]:
+    """The tallest peak for each allele name within reach of the marker."""
+    low, high = reading_range(marker, config)
+    named: dict[int, Peak] = {}
+    for peak in sorted(peaks, key=lambda p: p.intensity, reverse=True):
+        if low <= peak.position <= high:
+            named.setdefault(allele_name(peak.position, marker)[0], peak)
+    return named
+
 
 def bin_peaks(
     peaks: list[Peak], marker: MarkerConfig, config: GlobalConfig
-) -> tuple[list[Peak], list[str]]:
-    bmin, bmax = marker.bins
-    repeat = marker.repeat_unit or 1
-    tolerance = repeat * config.bin_tolerance
-    qc_flags = []
+) -> BinnedPeaks:
+    named = name_peaks(peaks, marker, config)
+    if not named:
+        return BinnedPeaks(flags=[f"No peaks in range for {marker.marker}."])
 
-    # Step 1: Generate bins
-    extended_min = bmin - repeat * config.bin_extend
-    extended_max = bmax + repeat * config.bin_extend
-    bins = np.arange(extended_min, extended_max + 1, repeat)
-
-    # Step 2: Assign peaks to closest bin if within tolerance
-    bin_to_peaks: dict[float, list[Peak]] = defaultdict(list)
-    for peak in peaks:
-        closest_bin = float(min(bins, key=lambda b: abs(peak.position - b)))
-        if abs(peak.position - closest_bin) <= tolerance:
-            bin_to_peaks[closest_bin].append(peak)
-
-    if not bin_to_peaks:
-        return [], [f"No peaks assigned to bins for {marker.marker}."]
-
-    # Step 3: Within each bin, keep strongest peak
-    assigned_peaks = []
-    for bin_pos, bin_peaks in bin_to_peaks.items():
-        if not bin_peaks:
+    result = BinnedPeaks()
+    threshold = config.relative_peak_threshold * max(
+        p.intensity for p in named.values()
+    )
+    for name, peak in named.items():  # tallest first
+        binned = replace(peak, position=float(name), doubt=_doubt(peak, name, marker))
+        if peak.intensity < threshold:
+            result.faint.append(binned)
             continue
-        # Exclude peaks that are <1bp from another stronger peak
-        bin_peaks = sorted(bin_peaks, key=lambda p: p.intensity, reverse=True)
-        filtered = []
-        for i, pk in enumerate(bin_peaks):
-            too_close = any(
-                abs(pk.position - other.position) < 1.0
-                and pk.intensity < other.intensity
-                for other in bin_peaks[:i]
-            )
-            if not too_close:
-                filtered.append(pk)
-        if filtered:
-            strongest = max(filtered, key=lambda p: p.intensity)
-            # Snap the peak position to the bin it's assigned to
-            assigned_peaks.append(
-                Peak(
-                    position=bin_pos,  # << use the bin, not the raw peak
-                    intensity=strongest.intensity,
-                    saturated=strongest.saturated,
-                    note=strongest.note + f" (snapped from {strongest.position:.2f})",
-                    corrected_intensity=strongest.corrected_intensity,
-                    width=strongest.width,
-                )
-            )
-
-    if not assigned_peaks:
-        return [], [
-            f"All peaks filtered due to proximity or weakness for {marker.marker}."
-        ]
-
-    # Step 4: Intensity threshold (relative to max in retained peaks)
-    max_intensity = max(p.intensity for p in assigned_peaks)
-    threshold = config.relative_peak_threshold * max_intensity
-    final_peaks = [p for p in assigned_peaks if p.intensity >= threshold]
-    n_removed = len(assigned_peaks) - len(final_peaks)
-
-    if n_removed > 0:
-        qc_flags.append(
-            f"{n_removed} peak(s) below {int(config.relative_peak_threshold * 100)}% of retained max intensity were removed."
+        taller = next(
+            (
+                p
+                for p in result.kept
+                if (marker.repeat_unit or 1) > 1
+                and abs(named[int(p.position)].position - peak.position)
+                < SPLIT_DISTANCE
+            ),
+            None,
         )
+        if taller is None:
+            result.kept.append(binned)
+        else:
+            taller.doubt = _join(
+                taller.doubt, f"has another peak right beside it, at {peak.position} bp"
+            )
 
-    return final_peaks, qc_flags
+    if result.faint:
+        result.flags.append(
+            f"{len(result.faint)} peak(s) below "
+            f"{config.relative_peak_threshold:.0%} of the tallest were ignored."
+        )
+    return result
+
+
+def _doubt(peak: Peak, name: int, marker: MarkerConfig) -> str:
+    doubt = peak.doubt
+    if not allele_name(peak.position, marker)[1]:
+        doubt = _join(doubt, "falls between the bins")
+    low, high = marker.bins
+    if not low - ON_BIN <= peak.position <= high + ON_BIN:
+        doubt = _join(doubt, f"is outside the marker's range ({low}-{high})")
+    return doubt
+
+
+def _join(first: str, second: str) -> str:
+    return f"{first}, and {second}" if first else second

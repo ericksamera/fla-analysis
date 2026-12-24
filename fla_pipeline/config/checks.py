@@ -9,9 +9,10 @@ from fla_pipeline.config.distance_config import DistanceConfig
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 
-# Settings that older versions saved. They never had an effect.
+# Settings that older versions saved and nothing reads any more.
 RETIRED = {
     "intensity_weight",
+    "bin_tolerance",
     "impute_missing",
     "bias_correction",
     "imputation_strategy",

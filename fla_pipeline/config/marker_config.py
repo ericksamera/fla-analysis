@@ -1,9 +1,39 @@
+import math
 from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from fla_pipeline.config.global_config import GlobalConfig
+
+
+class Ladder(BaseModel):
+    """Where a marker's alleles sit, and what each one is called.
+
+    Measured sizes rarely land on whole numbers or step by exactly one repeat, so
+    positions are learned from the data. Names always step by whole repeats.
+    """
+
+    position: float  # measured size of one bin
+    name: int  # allele name of that bin
+    step: float = Field(gt=0)  # measured distance between bins
+    repeat_unit: int = Field(gt=0)
+    fixed: bool = False  # set by hand, so never relearned
+
+    def bin_of(self, size: float) -> tuple[int, float]:
+        """The nearest bin's name, and how far `size` is from its center."""
+        steps = round((size - self.position) / self.step)
+        offset = size - (self.position + steps * self.step)
+        return self.name + steps * self.repeat_unit, offset
+
+    def bins_between(self, low: float, high: float) -> dict[int, float]:
+        """Name and measured position of every bin in a range."""
+        first = math.ceil((low - self.position) / self.step)
+        last = math.floor((high - self.position) / self.step)
+        return {
+            self.name + k * self.repeat_unit: self.position + k * self.step
+            for k in range(first, last + 1)
+        }
 
 
 class MarkerConfig(BaseModel):
@@ -16,9 +46,18 @@ class MarkerConfig(BaseModel):
     stutter_direction: Literal["left", "right", "both"] | None = "both"
     overrides: dict[str, Any] | None = None
     binning_enabled: bool = True
+    ladder: Ladder | None = None  # learned when genotypes are called
     # Identifies the marker within a running session. Excluded from exports so
     # saved marker configs and sessions keep their existing format.
     marker_uid: str = Field(default_factory=lambda: str(uuid4()), exclude=True)
+
+    @property
+    def active_ladder(self) -> Ladder | None:
+        """The ladder, unless binning is off or it was learned for another repeat."""
+        if self.binning_enabled and self.ladder:
+            if self.ladder.repeat_unit == self.repeat_unit:
+                return self.ladder
+        return None
 
     def merged_with_global(self, global_cfg: GlobalConfig) -> dict[str, Any]:
         return global_cfg.model_dump() | self._known_overrides()

@@ -12,7 +12,6 @@ from fla_pipeline.config import DistanceConfig
 from fla_pipeline.export import EXPORTERS
 from fla_pipeline.models.call import Call
 from fla_pipeline.models.genotype import GenotypeResult
-from fla_pipeline.review import DEFAULT_REVIEW_THRESHOLD, needs_review
 from interface.plotting.population_plots import plot_pcoa
 from interface.session import project
 
@@ -49,7 +48,11 @@ def distance_settings() -> DistanceConfig | None:
             )
         metric = st.selectbox("Distance metric", options=metrics, index=metric_index)
         min_conf = st.slider(
-            "Min genotype confidence", 0.0, 1.0, saved_config.min_confidence, step=0.05
+            "Leave out calls below this confidence (all results and exports)",
+            0.0,
+            1.0,
+            saved_config.min_confidence,
+            step=0.05,
         )
         min_samples = st.slider(
             "Min sample count per marker",
@@ -92,7 +95,9 @@ def current_distances(calls: list[Call]) -> DistanceResult:
     config = project().distance_config
     genotypes: dict[str, dict[str, GenotypeResult]] = {}
     for call in calls:
-        genotypes.setdefault(call.sample_id, {})[call.marker] = call.result
+        # A sample without any usable call has no place in the plot.
+        if call.alleles:
+            genotypes.setdefault(call.sample_id, {})[call.marker] = call.result
 
     signature = repr(
         (
@@ -108,14 +113,22 @@ def current_distances(calls: list[Call]) -> DistanceResult:
     return saved[1]
 
 
-def review_notice(calls: list[Call]) -> None:
-    threshold = st.session_state.get("review_threshold", DEFAULT_REVIEW_THRESHOLD)
-    to_review = sum(needs_review(call.result, threshold) for call in calls)
-    if to_review:
-        st.info(
-            f"{to_review} call{'s' if to_review > 1 else ''} still need review and "
-            "may change these results."
+def used_calls_notice(calls: list[Call], used: list[Call]) -> None:
+    """Say which calls every result on this page is based on."""
+    called = sum(bool(call.alleles) for call in calls)
+    counted = sum(bool(call.alleles) for call in used)
+    text = (
+        f"Every result and export here uses the same {counted} of {len(calls)} calls."
+    )
+    if called > counted:
+        limit = project().distance_config.min_confidence
+        text += (
+            f" {called - counted} left out because their confidence is below {limit:.2f}:"
+            " review them to include them."
         )
+    if len(calls) > called:
+        text += f" {len(calls) - called} have no genotype."
+    st.info(text)
 
 
 def pcoa_section(matrix: pd.DataFrame) -> None:
@@ -158,17 +171,18 @@ def run() -> None:
         st.info("Choose a distance metric in Advanced Settings to continue.")
         return
     project().distance_config = config
-    distances = current_distances(calls)
+    used = project().analysis_calls()
+    used_calls_notice(calls, used)
+    distances = current_distances(used)
 
-    review_notice(calls)
     st.subheader("Export")
-    export_section(calls)
+    export_section(used)
     with st.expander("Distance Matrix"):
         st.dataframe(distances.matrix, height=300, width="stretch")
     pcoa_section(distances.matrix)
     included_markers_section(distances.included_markers)
-    hwe_section(calls)
-    fst_section(calls)
+    hwe_section(used)
+    fst_section(used)
 
     if config.debug_mode:
         with st.expander("📜 Debug Log"):
