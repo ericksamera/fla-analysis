@@ -62,8 +62,8 @@ def test_outdated_calls_are_noticed_even_after_reopening() -> None:
     assert project.calls_are_outdated
     restored = reopen(project)
     assert restored.calls_are_outdated
-    app = open_page("review", project=restored)
-    assert any("have changed since" in w.value for w in app.warning)
+    app = open_page("traces", project=restored)
+    assert any("called with other settings" in w.value for w in app.warning)
     restored.call_all()
     assert not restored.calls_are_outdated
 
@@ -88,9 +88,9 @@ def test_renaming_keeps_reviews_and_refuses_duplicates() -> None:
 def test_opening_a_project_replaces_the_old_one_and_its_undo_steps() -> None:
     state: dict[str, Any] = {
         "project": Project(),
-        "review_item": ("old", "A"),
+        "view_sample": "old",
         "review_undo": ["old"],
-        "unsaved_reviews": 2,
+        "unsaved_changes": 2,
     }
     saved = called_project()
     with patch.object(session.st, "session_state", state):

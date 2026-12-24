@@ -1,9 +1,4 @@
 import json
-from typing import Any
-
-import pytest
-from helpers import button, open_page, project_in, results_of, traced_sample
-from streamlit.testing.v1 import AppTest
 
 from fla_pipeline import review
 from fla_pipeline.config import MarkerConfig
@@ -84,104 +79,15 @@ def test_old_sessions_with_confident_failed_calls_are_corrected() -> None:
     assert not result.is_valid
 
 
-# --- The page itself ---
-
-
-@pytest.fixture
-def app() -> AppTest:
+def test_the_least_certain_calls_come_first() -> None:
     samples = {
-        "clean": traced_sample("clean", {100: 9_000, 110: 8_500}),
-        "stutter": traced_sample("stutter", {100: 9_000, 98: 6_500}),
-        "empty": traced_sample("empty", {}),
+        name: Sample(name, f"{name}.fsa", marker_results={"A": call([98], confidence)})
+        for name, confidence in {"good": 0.9, "weak": 0.6, "failed": 0.1}.items()
     }
     marker = MarkerConfig(marker="A", channel="VIC", repeat_unit=2, bins=(90, 120))
-    page = open_page("setup", [marker], samples=samples)
-    button(page, "Run Genotype Calling").click().run()
-    page.run()
-    assert not page.exception
-    assert page.title[0].value == "Results & Review"
-    return page
-
-
-def outcome(app: AppTest, name: str) -> GenotypeResult:
-    return results_of(project_in(app).samples[name])["A"]
-
-
-def metrics(app: AppTest) -> dict[str, Any]:
-    return {m.label: m.value for m in app.metric}
-
-
-def test_queue_holds_only_doubtful_calls_and_advances(app: AppTest) -> None:
-    assert metrics(app) == {
-        "Calls": "3",
-        "Good": "1",
-        "To review": "2",
-        "Reviewed": "0",
-    }
-    assert app.session_state["review_item"] == ("empty", "A")
-
-    app.text_input[0].set_value("Ana").run()
-    app.button(key="review_no_call").click().run()
-    assert app.session_state["review_item"] == ("stutter", "A")
-    assert outcome(app, "empty").review_history[0]["reviewer"] == "Ana"
-
-    app.button(key="review_accept").click().run()
-    assert not app.exception
-    assert outcome(app, "stutter").alleles == [100, 100]
-    assert metrics(app)["To review"] == "0"
-    assert app.success[0].value == "Nothing left to review."
-
-
-def test_edit_undo_and_rerun(app: AppTest) -> None:
-    app.button(key="review_next").click().run()
-    assert app.session_state["review_item"] == ("stutter", "A")
-    typed = next(t for t in app.text_input if t.label == "Or type sizes")
-    typed.set_value("98/100").run()
-    app.button(key="review_save").click().run()
-    assert outcome(app, "stutter").alleles == [98, 100]
-
-    app.button(key="review_undo_button").click().run()
-    assert outcome(app, "stutter").alleles == [100, 100]
-    assert app.session_state["review_item"] == ("stutter", "A")
-
-    typed = next(t for t in app.text_input if t.label == "Or type sizes")
-    typed.set_value("98/100").run()
-    app.button(key="review_save").click().run()
-    app.switch_page("interface/pages/setup.py").run()
-    button(app, "Run Genotype Calling").click().run()
-    assert not app.exception
-    assert outcome(app, "stutter").alleles == [98, 100]
-    assert review.automatic_alleles(outcome(app, "stutter")) == [100, 100]
-
-
-def test_bad_typed_sizes_cannot_be_saved(app: AppTest) -> None:
-    for text in ("98/x", "98/100/102", "0/98"):
-        typed = next(t for t in app.text_input if t.label == "Or type sizes")
-        typed.set_value(text).run()
-        assert app.error
-        assert app.button(key="review_save").disabled
-
-
-def test_renaming_a_marker_keeps_its_reviews(app: AppTest) -> None:
-    app.button(key="review_no_call").click().run()
-    app.switch_page("interface/pages/setup.py").run()
-    uid = project_in(app).markers[0].marker_uid
-    app.text_input(key=f"marker_{uid}").set_value("B").run()
-    results = results_of(project_in(app).samples["empty"])
-    assert list(results) == ["B"]
-    assert results["B"].review is not None
-
-
-def test_duplicate_marker_names_block_the_run() -> None:
-    markers = [
-        MarkerConfig(marker=name, channel="VIC", repeat_unit=2, bins=(90, 120))
-        for name in ("A", "B")
-    ]
-    page = open_page("setup", markers, samples={"s": traced_sample("s", {100: 9_000})})
-    page.text_input(key=f"marker_{markers[1].marker_uid}").set_value("A").run()
-    assert "its own name" in page.error[0].value
-    assert button(page, "Run Genotype Calling").disabled
-    assert [m.marker for m in project_in(page).markers] == ["A", "B"]
+    calls = Project(samples, [marker]).calls()
+    assert review.review_queue(calls) == [("failed", "A"), ("weak", "A")]
+    assert review.review_queue(calls, 0.5) == [("failed", "A")]
 
 
 def test_exports_include_reviews() -> None:

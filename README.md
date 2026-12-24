@@ -23,22 +23,28 @@ Sizes are read from the file, so `.fsa` files must already be sized.
 
 `fla_pipeline/` does the analysis and never imports Streamlit. `interface/` is the app.
 
-| To change...                                      | Look in                    |
-| ------------------------------------------------- | -------------------------- |
-| Settings, their defaults and allowed ranges       | `fla_pipeline/config/`     |
-| File loading, peak detection, binning, saturation | `fla_pipeline/core/`       |
-| How peaks become a genotype, and its confidence   | `fla_pipeline/calling/`    |
-| Reasons to send a call to review                  | `calling/doubts.py`        |
-| Where bins are and what alleles are called        | `core/ladder.py`           |
-| The order of the steps                            | `fla_pipeline/pipeline.py` |
-| Manual review rules and history                   | `fla_pipeline/review.py`   |
-| Distances, HWE, FST                               | `fla_pipeline/analysis/`   |
-| Tables and export formats                         | `fla_pipeline/export/`     |
-| A project: calling, renaming, saving, loading     | `fla_pipeline/project.py`  |
-| A screen                                          | `interface/pages/`         |
-| Parts of a screen                                 | `interface/components/`    |
-| Plots                                             | `interface/plotting/`      |
-| What the app remembers between clicks             | `interface/session.py`     |
+| To change...                                       | Look in                      |
+| -------------------------------------------------- | ---------------------------- |
+| Settings, their defaults and allowed ranges        | `fla_pipeline/config/`       |
+| File loading, peak detection, binning, saturation  | `fla_pipeline/core/`         |
+| How peaks become a genotype, and its confidence    | `fla_pipeline/calling/`      |
+| Reasons to send a call to review                   | `calling/doubts.py`          |
+| Where bins are and what alleles are called         | `core/ladder.py`             |
+| The order of the steps                             | `fla_pipeline/pipeline.py`   |
+| Manual review rules and history                    | `fla_pipeline/review.py`     |
+| Distances, HWE, FST                                | `fla_pipeline/analysis/`     |
+| Tables and export formats                          | `fla_pipeline/export/`       |
+| A project: calling, renaming, saving, loading      | `fla_pipeline/project.py`    |
+| A screen                                           | `interface/pages/`           |
+| The trace viewer: what it draws, and its shortcuts | `interface/viewer/viewer.js` |
+| What the trace viewer is given, and can change     | `payload.py`, `actions.py`   |
+| Opening, saving and exporting files                | `interface/components/`      |
+| Plots                                              | `interface/plotting/`        |
+| What the app remembers between clicks              | `interface/session.py`       |
+
+The trace viewer keeps zoom, dyes and chosen peaks in the browser. Anything that changes
+the project comes back to Python as one action, such as `review` or `genotype`. There is
+no build step: edit `viewer.js` or `viewer.css` and restart the app.
 
 To add a calling strategy, subclass `BaseDiploidCaller` in `calling/callers.py`. To add
 an export format, subclass `ExporterBase` and list it in `export/__init__.py`. Statistics
@@ -54,6 +60,9 @@ will then ask to be called again.
 pip install -r requirements-dev.txt
 black . && ruff check --fix . && mypy . && pytest
 ```
+
+The accent color is `primaryColor` in `.streamlit/config.toml`, and the colors of the
+dyes are in `interface/colors.py`.
 
 Dependencies are listed in `pyproject.toml`. The two `requirements` files pin exact
 versions so everyone gets the same results. To change or update them, edit

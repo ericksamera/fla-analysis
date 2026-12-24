@@ -1,0 +1,86 @@
+"""Look at traces and check calls. The app opens here, and needs no markers."""
+
+import streamlit as st
+
+from fla_pipeline.config.version import __VERSION__
+from interface.components.files import add_files, empty_pickers, file_pickers
+from interface.session import project, review_threshold, viewed
+from interface.viewer.actions import queue
+from interface.viewer.component import trace_viewer
+from interface.viewer.payload import viewer_payload
+
+STEPS = (
+    (
+        ":material/insights:",
+        "Look at the peaks",
+        "Needs only .fsa files. Traces lists every peak with its size and height, and "
+        "exports them.",
+    ),
+    (
+        ":material/straighten:",
+        "Genotype a range",
+        "Drag across the peaks of one locus to call its alleles in every sample. You can "
+        "also load a marker list.",
+    ),
+    (
+        ":material/fact_check:",
+        "Check the doubtful calls",
+        "Each one says why it is in doubt and is shown beside clear samples. Every "
+        "correction is recorded.",
+    ),
+    (
+        ":material/scatter_plot:",
+        "Compare populations",
+        "Genetic distances, FST and Hardy-Weinberg tests, and an export for GenAlEx.",
+    ),
+)
+
+
+def splash() -> None:
+    st.title("FLAre")
+    st.markdown("**Fragment analysis, from trace to genotype**")
+    with st.container(border=True):
+        files = file_pickers("splash")
+        st.caption(
+            "A saved project or a marker list (.json) can be dropped here too. Files "
+            "must already be sized."
+        )
+    if project().markers:
+        count = len(project().markers)
+        st.success(f"{count} marker{'s' if count > 1 else ''} loaded. Now add samples.")
+    if files:
+        with st.spinner("Reading the files..."):
+            add_files(files)
+        empty_pickers()
+        st.rerun()
+    st.caption(
+        "Reloading the page clears the session, so save your project before you leave."
+    )
+    for column, (icon, title, text) in zip(st.columns(4), STEPS):
+        with column, st.container(border=True, height="stretch"):
+            st.markdown(f"{icon} **{title}**")
+            st.caption(text)
+    st.caption(
+        f"[fla-analysis {__VERSION__}](https://github.com/ericksamera/fla-analysis) by "
+        "Erick Samera"
+    )
+
+
+def run() -> None:
+    if not project().samples:
+        splash()
+        return
+    sample_id, marker = viewed()
+    trace_viewer(
+        viewer_payload(
+            project(),
+            sample_id,
+            marker,
+            queue(),
+            review_threshold(),
+            can_undo=bool(st.session_state.get("review_undo")),
+        )
+    )
+
+
+run()

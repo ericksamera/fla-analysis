@@ -1,7 +1,9 @@
 import pandas as pd
 
 from fla_pipeline import review
+from fla_pipeline.config import MarkerConfig
 from fla_pipeline.models.call import Call, genotype_text
+from fla_pipeline.models.sample import Sample
 
 
 def review_table(
@@ -31,3 +33,33 @@ def review_table(
             }
         )
     return pd.DataFrame(rows)
+
+
+def markers_at(size: float, dye: str, markers: list[MarkerConfig]) -> str:
+    """The marker whose range holds a peak, if any."""
+    return ", ".join(
+        m.marker
+        for m in markers
+        if m.channel == dye and m.bins[0] - 0.5 <= size <= m.bins[1] + 0.5
+    )
+
+
+def peak_table(samples: list[Sample], markers: list[MarkerConfig]) -> pd.DataFrame:
+    """Every peak above the minimum height. Needs no markers."""
+    rows = [
+        {
+            "Sample ID": sample.sample_id,
+            "Sample Name": sample.name,
+            "Dye": dye,
+            "Size (bp)": peak.position,
+            "Height": round(peak.intensity),
+            "Saturated": peak.saturated,
+            "Marker": markers_at(peak.position, dye, markers),
+        }
+        for sample in samples
+        for dye, peaks in (sample.peaks or {}).items()
+        if dye != "LIZ"
+        for peak in peaks
+    ]
+    columns = ["Sample ID", "Sample Name", "Dye", "Size (bp)", "Height"]
+    return pd.DataFrame(rows, columns=[*columns, "Saturated", "Marker"])

@@ -1,73 +1,92 @@
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage
 
-from fla_pipeline.config.version import __COMMENT__, __VERSION__
-from interface.components.session_controls import (
-    session_export_button,
-    session_import_button,
-    session_restart_button,
-    unsaved_reviews_notice,
+from interface.components.files import (
+    add_files_dialog,
+    clear_dialog,
+    export_dialog,
+    save_project_button,
 )
-from interface.session import (
-    initialize_session_state,
-    project,
-    show_notices,
-)
+from interface.session import initialize_session_state, project, show_notices
 
-st.set_page_config(
-    page_title="FLAre | FLA reporter",
-    page_icon=":fire:",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+st.set_page_config(page_title="FLAre", page_icon="🔥", layout="wide")
+
+# The trace viewer fills the window down to 12 px above its bottom (FILL_GAP in
+# viewer.js), so Streamlit's padding is trimmed to match. The left side puts the
+# rail's icons under the logo. These are Streamlit's own test ids, not a public
+# API: check this still applies after a Streamlit upgrade.
+LAYOUT = """
+<style>
+[data-testid='stMainBlockContainer'] {padding: 68px 24px 12px 8px}
+</style>
+"""
+
+
+def rail() -> None:
+    """Session tools beside every page, as icons with tooltips."""
+    has_files = bool(project().samples)
+    if st.button(
+        "", icon=":material/add:", help="Add files", type="tertiary", key="rail_add"
+    ):
+        add_files_dialog()
+    if has_files:
+        save_project_button()
+        if st.button(
+            "",
+            icon=":material/download:",
+            help="Export peaks and genotypes",
+            type="tertiary",
+            key="rail_export",
+        ):
+            export_dialog()
+    if st.button(
+        "",
+        icon=":material/delete_sweep:",
+        help="Clear session",
+        type="tertiary",
+        key="rail_clear",
+        disabled=not (has_files or project().markers),
+    ):
+        clear_dialog()
 
 
 def main() -> None:
     initialize_session_state()
 
-    with st.sidebar:
-        st.caption("Session Options")
-        col_export, col_import, col_reset = st.columns([2, 2, 1], border=False)
-        with col_import:
-            session_export_button()
-        with col_export:
-            session_import_button()
-
-        with col_reset:
-            session_restart_button()
-        unsaved_reviews_notice()
-
-    def page(name: str, title: str, icon: str) -> StreamlitPage:
+    def page(name: str, icon: str, shown: bool = True) -> StreamlitPage:
+        # Hidden pages stay registered, so a reload of one is not "Page not found".
         return st.Page(
-            f"interface/pages/{name}.py", title=title, icon=f":material/{icon}:"
+            f"interface/pages/{name}.py",
+            title=name.capitalize(),
+            icon=f":material/{icon}:",
+            visibility="visible" if shown else "hidden",
         )
 
-    pages = [
-        page("home", "Home", "info"),
-        page("setup", "Experiment Setup", "file_present"),
-    ]
-    results_page = None
-    if project().samples:
-        pages.append(page("metadata", "Sample Metadata Editor", "view_list"))
-        pages.append(page("peak_viewer", "Peak Viewer", "insights"))
-    if project().called_samples:
-        results_page = page("review", "Results & Review", "fact_check")
-        pages += [
-            results_page,
-            page("bins", "Allele Bins", "align_vertical_bottom"),
-            page("analysis", "Analysis", "analytics"),
-        ]
-
-    current_page = st.navigation({"Analysis Tools": pages})
-    if st.session_state.pop("open_results", False) and results_page is not None:
-        st.switch_page(results_page)
-    show_notices()
-    current_page.run()
-
-    st.divider()
-    st.caption(
-        f"[fla-analysis v {__VERSION__}{': ' + __COMMENT__ if __COMMENT__ else ''}](https://github.com/ericksamera/fla-analysis) | Developed by Erick Samera ([@ericksamera](https://github.com/ericksamera))"
+    has_files = bool(project().samples)
+    has_markers = bool(project().markers)
+    traces = page("traces", "insights")
+    current_page = st.navigation(
+        [
+            traces,
+            page("samples", "table_view", has_files),
+            page("markers", "straighten", has_files or has_markers),
+            page("results", "scatter_plot", bool(project().called_samples)),
+        ],
+        position="top",
     )
+    # An empty session has only the start page, also after clearing or reloading.
+    empty = not (has_files or has_markers) and current_page.url_path != ""
+    if st.session_state.pop("open_traces", False) or empty:
+        st.switch_page(traces)
+
+    st.logo("🔥", size="large")
+    st.html(LAYOUT)
+    with st.container(horizontal=True, gap="small"):
+        with st.container(width=44, gap="xsmall", horizontal_alignment="center"):
+            rail()
+        with st.container():
+            show_notices()
+            current_page.run()
 
 
 if __name__ == "__main__":

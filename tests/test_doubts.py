@@ -94,8 +94,8 @@ def test_every_result_uses_the_same_calls() -> None:
     project.call_all()
     used = {c.sample_id: c.alleles for c in project.analysis_calls()}
     assert used == {"good": [100, 110], "doubtful": []}
-    app = open_page("analysis", project=project)
-    assert "same 1 of 2 calls" in app.info[0].value
+    app = open_page("results", project=project)
+    assert "same 1 of 2 calls" in app.caption[0].value
 
     review.record_review(results_of(samples["doubtful"])["A"], [100, 100])
     assert all(c.alleles for c in project.analysis_calls())

@@ -125,9 +125,14 @@ class Project:
 
     # --- Markers ---
 
-    def add_marker(self) -> MarkerConfig:
-        """Add a marker with default settings and a name not used yet."""
+    def add_marker(self, marker: MarkerConfig | None = None) -> MarkerConfig:
+        """Add a marker, or one with default settings and a name not used yet."""
         used = {m.marker for m in self.markers}
+        if marker is not None:
+            if marker.marker in used:
+                raise ValueError(f"Another marker is already called '{marker.marker}'.")
+            self.markers.append(marker)
+            return marker
         number = len(self.markers) + 1
         while f"Marker{number}" in used:
             number += 1

@@ -1,0 +1,237 @@
+"""What the trace viewer is given to draw."""
+
+from collections import Counter
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from fla_pipeline import review
+from fla_pipeline.config import GlobalConfig, MarkerConfig
+from fla_pipeline.core.peak_binner import reading_range
+from fla_pipeline.export.tables import markers_at
+from fla_pipeline.models.call import genotype_text
+from fla_pipeline.models.sample import Sample
+from fla_pipeline.models.trace import Trace
+from fla_pipeline.project import Project
+from interface.colors import DYES
+
+MOST_COMPARED = 3  # samples drawn under the call being checked
+
+
+def viewer_payload(
+    project: Project,
+    sample_id: str,
+    marker_name: str | None,
+    waiting: list[tuple[str, str]],
+    threshold: float,
+    can_undo: bool = False,
+) -> dict[str, Any]:
+    sample = project.samples[sample_id]
+    ids = list(project.samples)
+    marker = next((m for m in project.markers if m.marker == marker_name), None)
+    return {
+        "sample": {
+            "id": sample_id,
+            "name": sample.name,
+            "file": f"{sample_id}.fsa",
+            "population": sample.population,
+            "place": f"{ids.index(sample_id) + 1} of {len(ids)}",
+        },
+        "samples": _sample_list(project, marker, waiting),
+        "trace": _trace(sample.trace),
+        "dyes": [{"name": dye, "color": color} for dye, color in DYES.items()],
+        "peaks": [
+            {
+                "dye": dye,
+                "size": peak.position,
+                "height": round(peak.intensity),
+                "saturated": peak.saturated,
+                "marker": markers_at(peak.position, dye, project.markers),
+            }
+            for dye, peaks in (sample.peaks or {}).items()
+            if dye != "LIZ"
+            for peak in peaks
+        ],
+        # Peak sizes of every sample, to suggest a repeat length.
+        "pool": [
+            {dye: [p.position for p in found] for dye, found in (s.peaks or {}).items()}
+            for s in project.samples.values()
+        ],
+        "minHeight": project.config.min_peak_height,
+        "ploidy": 1 if project.config.ploidy == 1 else 2,
+        "markers": [_marker_row(sample, m, threshold) for m in project.markers],
+        "call": _call(project, sample, marker, threshold) if marker else None,
+        "others": _others(project, sample_id, marker, threshold) if marker else [],
+        "toCheck": len(waiting),
+        "canUndo": can_undo,
+    }
+
+
+def _sample_list(
+    project: Project, marker: MarkerConfig | None, waiting: list[tuple[str, str]]
+) -> list[dict[str, Any]]:
+    """The sample dropdown. Each note says what there is to see in that sample."""
+    counts = Counter(s for s, name in waiting if not marker or name == marker.marker)
+    rows = []
+    for sample_id, sample in project.samples.items():
+        result = (sample.marker_results or {}).get(marker.marker) if marker else None
+        found = (sample.peaks or {}).items()
+        peaks = sum(len(p) for dye, p in found if dye != "LIZ")
+        if result:
+            note = genotype_text(result.alleles, "no call")
+        elif counts[sample_id]:
+            note = f"{counts[sample_id]} to check"
+        else:
+            note = f"{peaks} peak{'' if peaks == 1 else 's'}"
+        rows.append(
+            {
+                "id": sample_id,
+                "name": sample.name,
+                "note": note,
+                "toCheck": bool(counts[sample_id]),
+            }
+        )
+    return rows
+
+
+def _usable(trace: Trace) -> NDArray[np.bool_]:
+    """Scans with a real size, in ascending order. Ends of a run often have none."""
+    size = np.nan_to_num(trace.smap, nan=-1.0, posinf=-1.0, neginf=-1.0)
+    before = np.maximum.accumulate(np.concatenate(([0.0], size[:-1])))
+    return size > before
+
+
+def _trace(trace: Trace | None) -> dict[str, Any] | None:
+    if trace is None or not any(len(c) for c in trace.channels.values()):
+        return None
+    if not trace.is_sized:
+        length = max((len(c) for c in trace.channels.values()), default=0)
+        return {
+            "sized": False,
+            "x": list(range(length)),
+            "y": {dye: _whole(c) for dye, c in trace.channels.items() if len(c)},
+        }
+    keep = _usable(trace)
+    return {
+        "sized": True,
+        "x": np.round(trace.smap[keep], 2).tolist(),
+        "y": {
+            dye: _whole(channel[keep])
+            for dye, channel in trace.channels.items()
+            if len(channel) == len(keep)
+        },
+    }
+
+
+def _whole(values: NDArray[np.float64]) -> list[int]:
+    return np.nan_to_num(values).round().astype(int).tolist()
+
+
+def _marker_row(
+    sample: Sample, marker: MarkerConfig, threshold: float
+) -> dict[str, Any]:
+    result = (sample.marker_results or {}).get(marker.marker)
+    return {
+        "name": marker.marker,
+        "dye": marker.channel,
+        "low": marker.bins[0],
+        "high": marker.bins[1],
+        "genotype": genotype_text(result.alleles) if result else "",
+        "status": review.call_status(result, threshold) if result else "",
+        "toCheck": result is not None and review.needs_review(result, threshold),
+    }
+
+
+def _call(
+    project: Project, sample: Sample, marker: MarkerConfig, threshold: float
+) -> dict[str, Any] | None:
+    result = (sample.marker_results or {}).get(marker.marker)
+    if result is None:
+        return None
+    config = GlobalConfig(**marker.merged_with_global(project.config))
+    low, high = reading_range(marker, config)
+    ladder = marker.active_ladder
+    reasons = list(result.qc_flags)
+    if review.automatic_call_changed(result):
+        now = genotype_text(review.automatic_alleles(result))
+        reasons.insert(0, f"The automatic call has changed since the review, to {now}.")
+    return {
+        "marker": marker.marker,
+        "dye": marker.channel,
+        "low": marker.bins[0],
+        "high": marker.bins[1],
+        "from": low,
+        "to": high,
+        "bins": (
+            [{"name": n, "x": x} for n, x in ladder.bins_between(low, high).items()]
+            if ladder
+            else []
+        ),
+        "alleles": result.alleles,
+        "status": review.call_status(result, threshold),
+        "toCheck": review.needs_review(result, threshold),
+        "reviewed": bool(result.review),
+        "reasons": reasons,
+        "automatic": genotype_text(review.automatic_alleles(result)),
+        "confidence": round(review.automatic_confidence(result), 2),
+        "history": result.review_history,
+        "candidates": [
+            {
+                "allele": name,
+                "size": peak.position,
+                "height": round(peak.intensity),
+                "ignored": peak.ignored,
+            }
+            for name, peak in review.candidate_peaks(
+                sample, marker, project.config
+            ).items()
+        ],
+    }
+
+
+def _others(
+    project: Project, sample_id: str, marker: MarkerConfig, threshold: float
+) -> list[dict[str, Any]]:
+    """Clear samples to compare with, those that share alleles with this one first."""
+    sample = project.samples[sample_id]
+    here = set(review.candidate_peaks(sample, marker, project.config))
+    clear = [
+        call
+        for call in project.calls()
+        if call.marker == marker.marker
+        and call.sample_id != sample_id
+        and call.alleles
+        and not review.needs_review(call.result, threshold)
+        and project.samples[call.sample_id].trace is not None
+    ]
+    clear.sort(key=lambda call: len(set(call.alleles) & here), reverse=True)
+
+    # Prefer samples that show different alleles over copies of one genotype.
+    chosen, seen = [], set()
+    for call in clear:
+        if tuple(call.alleles) not in seen:
+            seen.add(tuple(call.alleles))
+            chosen.append(call)
+    chosen += [call for call in clear if call not in chosen]
+
+    config = GlobalConfig(**marker.merged_with_global(project.config))
+    low, high = reading_range(marker, config)
+    others = []
+    for call in chosen[:MOST_COMPARED]:
+        trace = project.samples[call.sample_id].trace
+        if trace is None or len(trace.channels.get(marker.channel, [])) != len(
+            trace.smap
+        ):
+            continue
+        window = _usable(trace) & (trace.smap >= low) & (trace.smap <= high)
+        others.append(
+            {
+                "id": call.sample_id,
+                "name": call.sample_name,
+                "genotype": genotype_text(call.alleles),
+                "x": np.round(trace.smap[window], 2).tolist(),
+                "y": _whole(trace.channels[marker.channel][window]),
+            }
+        )
+    return others

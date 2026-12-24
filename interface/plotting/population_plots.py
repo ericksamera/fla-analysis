@@ -1,48 +1,32 @@
+from typing import Any
+
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
+
+POPULATIONS = ["#2f62d9", "#d97706", "#23805a", "#a23b9c", "#6b7280", "#c0392b"]
 
 
 def plot_pcoa(
-    coords: pd.DataFrame,
-    metadata: dict,
-    color_by: str | None = None,
-    title: str = "PCoA of Genetic Distances",
-):
+    coords: pd.DataFrame, metadata: dict[str, dict[str, Any]], color_by: str
+) -> go.Figure:
     df = coords.copy()
-    df["SampleID"] = df.index
-
-    # Get display name from metadata
-    df["Label"] = df["SampleID"].apply(
-        lambda sid: metadata.get(sid, {}).get("Sample Name", sid)
-    )
-
-    # Add coloring by metadata field
-    if color_by:
-        df[color_by] = df["SampleID"].apply(
-            lambda sid: metadata.get(sid, {}).get(color_by, "—")
-        )
-        color_arg = color_by
-    else:
-        color_arg = None
-
+    df["Sample"] = [metadata[sid].get("Sample Name", sid) for sid in df.index]
+    df[color_by] = [str(metadata[sid].get(color_by, "Unknown")) for sid in df.index]
     fig = px.scatter(
         df,
         x="PCoA1",
         y="PCoA2",
-        color=color_arg,
-        text="Label",
-        hover_data=["SampleID", "Label"] + ([color_by] if color_by else []),
-        title=title,
-        labels={"PCoA1": "PCoA 1", "PCoA2": "PCoA 2"},
+        color=color_by,
+        symbol=color_by,  # so groups never depend on color alone
+        color_discrete_sequence=POPULATIONS,
+        hover_name="Sample",
+        labels={"PCoA1": "Axis 1", "PCoA2": "Axis 2"},
     )
-
-    fig.update_traces(
-        textposition="top center",
-        marker=dict(size=10, line=dict(width=0.5, color="DarkSlateGrey")),
-    )
-
+    fig.update_traces(marker=dict(size=10))
     fig.update_layout(
-        height=550, margin=dict(t=40, b=40, l=40, r=40), hovermode="closest"
+        height=480,
+        margin=dict(t=10, b=10, l=10, r=10),
+        legend=dict(orientation="h", y=1.02, yanchor="bottom", title=None),
     )
-
     return fig

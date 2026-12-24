@@ -4,6 +4,7 @@ The automatic call is always kept next to the reviewed one, and every decision i
 appended to a history, so a reviewed genotype can be traced back to its origin.
 """
 
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.core.peak_binner import name_peaks, reading_range
 from fla_pipeline.core.peak_detector import channel_peaks
+from fla_pipeline.models.call import Call
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
@@ -76,6 +78,15 @@ def needs_review(
     result: GenotypeResult, threshold: float = DEFAULT_REVIEW_THRESHOLD
 ) -> bool:
     return call_status(result, threshold) in (CHECK, FAILED)
+
+
+def review_queue(
+    calls: Iterable[Call], threshold: float = DEFAULT_REVIEW_THRESHOLD
+) -> list[tuple[str, str]]:
+    """(sample_id, marker) of every call to check, least certain first."""
+    waiting = [c for c in calls if needs_review(c.result, threshold)]
+    waiting.sort(key=lambda c: automatic_confidence(c.result))
+    return [(c.sample_id, c.marker) for c in waiting]
 
 
 def _log(

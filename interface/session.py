@@ -9,7 +9,11 @@ from typing import Any
 import streamlit as st
 
 from fla_pipeline.config.checks import project_warnings
+from fla_pipeline.models.call import genotype_text
 from fla_pipeline.project import Project
+from fla_pipeline.review import DEFAULT_REVIEW_THRESHOLD
+
+SUPPORTED_PLOIDY = (1, 2)
 
 
 def initialize_session_state() -> None:
@@ -21,19 +25,84 @@ def project() -> Project:
     return st.session_state["project"]
 
 
-def forget_review_position() -> None:
-    """Drop the open call and the undo steps, which refer to earlier results."""
-    st.session_state.pop("review_item", None)
+def review_threshold() -> float:
+    return st.session_state.get("review_threshold", DEFAULT_REVIEW_THRESHOLD)
+
+
+# --- Calling ---
+
+
+def recall() -> None:
+    """Find peaks and call genotypes again, after anything they depend on changed.
+
+    This takes well under a second for a plate, so nobody has to ask for it.
+    """
+    if project().config.ploidy not in SUPPORTED_PLOIDY:
+        return
+    st.session_state["changed_calls"] = [
+        {
+            "Sample": change.call.sample_name,
+            "Marker": change.call.marker,
+            "Before": genotype_text(change.before),
+            "Now": genotype_text(change.after),
+        }
+        for change in project().call_all()
+    ]
+    # Undo steps refer to the results that were just replaced.
     st.session_state.pop("review_undo", None)
+
+
+# --- Where the trace viewer is ---
+
+
+def show_in_viewer(sample_id: str, marker: str | None = None) -> None:
+    st.session_state["view_sample"] = sample_id
+    st.session_state["view_marker"] = marker
+
+
+def open_traces(sample_id: str, marker: str | None = None) -> None:
+    """Show a sample, and go to the Traces page when this run ends."""
+    show_in_viewer(sample_id, marker)
+    st.session_state["open_traces"] = True
+
+
+def viewed() -> tuple[str, str | None]:
+    """The sample and marker on screen. The marker is None for the whole trace."""
+    samples = project().samples
+    sample_id = st.session_state.get("view_sample")
+    if sample_id not in samples:
+        sample_id = next(iter(samples))
+    marker = st.session_state.get("view_marker")
+    if marker not in (samples[sample_id].marker_results or {}) or marker not in {
+        m.marker for m in project().markers
+    }:
+        marker = None
+    return sample_id, marker
+
+
+# --- Opening files ---
 
 
 def load_project(data: dict[str, Any]) -> None:
     """Validate a saved project, then replace the current one with it."""
     st.session_state["project"] = Project.from_dict(data)
-    st.session_state.pop("unsaved_reviews", None)
-    st.session_state.pop("changed_calls", None)
-    forget_review_position()
+    for key in (
+        "unsaved_changes",
+        "changed_calls",
+        "review_undo",
+        "view_sample",
+        "view_marker",
+    ):
+        st.session_state.pop(key, None)
     set_notices(project_warnings(data))
+
+
+def note_change() -> None:
+    """Count a change that would be lost if the project is not saved."""
+    st.session_state["unsaved_changes"] = st.session_state.get("unsaved_changes", 0) + 1
+
+
+# --- Notices ---
 
 
 def set_notices(notices: Iterable[str]) -> None:
@@ -44,5 +113,40 @@ def set_notices(notices: Iterable[str]) -> None:
 def show_notices() -> None:
     notices = st.session_state.get("notices")
     if notices:
-        st.warning("\n".join(f"- {notice}" for notice in notices))
-        st.button("Dismiss", on_click=st.session_state.pop, args=("notices",))
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.warning("\n".join(f"- {notice}" for notice in notices))
+            st.button("Dismiss", on_click=st.session_state.pop, args=("notices",))
+    _ploidy_notice()
+    _outdated_notice()
+
+
+def _ploidy_notice() -> None:
+    """Older projects may be polyploid. Ask, instead of calling them as diploid."""
+    ploidy = project().config.ploidy
+    if ploidy in SUPPORTED_PLOIDY:
+        return
+    st.warning(
+        f"This project uses ploidy {ploidy}, but polyploid genotype calling is not "
+        "available. Choose haploid or diploid to continue."
+    )
+    with st.container(horizontal=True):
+        st.button("Haploid", on_click=set_ploidy, args=(1,))
+        st.button("Diploid", on_click=set_ploidy, args=(2,))
+
+
+def set_ploidy(ploidy: int) -> None:
+    config = project().config
+    config.ploidy = ploidy
+    config.diploid_strategy = "haploid" if ploidy == 1 else "probabilistic"
+    recall()
+
+
+def _outdated_notice() -> None:
+    supported = project().config.ploidy in SUPPORTED_PLOIDY
+    if supported and project().calls_are_outdated:
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.warning(
+                "These genotypes were called with other settings or an older version. "
+                "Call again to update them. Your reviews will be kept."
+            )
+            st.button("Call again", type="primary", on_click=recall)

@@ -4,13 +4,10 @@ import plotly.graph_objects as go
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
 from fla_pipeline.review import CHECK, FAILED
-from interface.plotting.channel_traces import add_bins
+from interface.colors import DYES, TO_CHECK
 
-GROUPS = {
-    "Called": dict(color="#2563eb", size=9, symbol="circle"),
-    "Called, needs review": dict(color="#f59e0b", size=10, symbol="diamond"),
-    "Not called": dict(color="rgba(128, 128, 128, 0.5)", size=6, symbol="x"),
-}
+MOST_BIN_LABELS = 24
+UNCALLED = "rgba(128, 128, 128, 0.5)"
 
 
 def make_bin_figure(
@@ -20,11 +17,17 @@ def make_bin_figure(
     waiting = peaks["status"].isin([CHECK, FAILED])
     members = {
         "Called": peaks["called"] & ~waiting,
-        "Called, needs review": peaks["called"] & waiting,
+        "To check": peaks["called"] & waiting,
         "Not called": ~peaks["called"],
     }
+    color = DYES.get(marker.channel) or "#808495"
+    groups = {
+        "Called": dict(color=color, size=10, symbol="circle"),
+        "To check": dict(color=TO_CHECK, size=10, symbol="diamond"),
+        "Not called": dict(color=UNCALLED, size=6, symbol="x"),
+    }
     fig = go.Figure()
-    for name, style in GROUPS.items():
+    for name, style in groups.items():
         group = peaks[members[name]]
         fig.add_trace(
             go.Scatter(
@@ -45,7 +48,7 @@ def make_bin_figure(
         )
     low, high = reading_range(marker, config)
     fig.update_layout(
-        height=430,
+        height=400,
         margin=dict(t=10, b=10, l=10, r=10),
         legend=dict(orientation="h", y=1.02, yanchor="bottom"),
         xaxis=dict(title="Size (bp)", range=[low, high]),
@@ -55,3 +58,20 @@ def make_bin_figure(
     )
     add_bins(fig, marker, low, high)
     return fig
+
+
+def add_bins(fig: go.Figure, marker: MarkerConfig, low: float, high: float) -> None:
+    """Draw a line at each bin and label the axis with allele names."""
+    ladder = marker.active_ladder
+    if ladder is None:
+        return
+    bins = ladder.bins_between(low, high)
+    every = len(bins) // MOST_BIN_LABELS + 1
+    fig.update_xaxes(
+        title="Allele",
+        tickmode="array",
+        tickvals=list(bins.values()),
+        ticktext=[str(name) if i % every == 0 else "" for i, name in enumerate(bins)],
+        showgrid=True,
+        gridcolor="rgba(128, 128, 128, 0.25)",
+    )

@@ -82,7 +82,7 @@ def test_unknown_names_are_reported_but_retired_ones_are_not() -> None:
 
 
 def test_notices_stay_until_dismissed() -> None:
-    app = open_page("setup", [make_marker()])
+    app = open_page("markers", [make_marker()])
     app.session_state["notices"] = ["Marker A: problem"]
     app.run()
     app.run()
