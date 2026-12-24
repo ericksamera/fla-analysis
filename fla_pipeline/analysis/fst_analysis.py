@@ -1,5 +1,6 @@
-import pandas as pd
 from collections import defaultdict
+
+import pandas as pd
 
 
 def calculate_fst_per_marker(genotype_df: pd.DataFrame) -> pd.DataFrame:

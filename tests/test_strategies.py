@@ -1,13 +1,13 @@
 import numpy as np
 import pytest
 
+from fla_pipeline.calling.callers import get_diploid_caller
+from fla_pipeline.calling.evaluator import GenotypeEvaluator
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
-from fla_pipeline.pipeline import run_pipeline
-from fla_pipeline.strategies.diploid import get_diploid_caller
-from fla_pipeline.utils.evaluator import GenotypeEvaluator
+from fla_pipeline.pipeline import process_sample
 
 
 @pytest.mark.parametrize(
@@ -83,10 +83,11 @@ def test_pipeline_reuses_trace_data_with_empty_peaks() -> None:
     sample.peaks = {}
     marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(100, 120))
 
-    result = run_pipeline(sample.file_path, GlobalConfig(), [marker], sample=sample)
+    process_sample(sample, GlobalConfig(), [marker])
 
-    assert result["marker_results"]["M"]["alleles"] == []
-    assert result["detected_peaks"] == {}
+    assert sample.marker_results is not None
+    assert sample.marker_results["M"].alleles == []
+    assert sample.peaks == {}
 
 
 def test_pipeline_redetects_cached_traces_when_threshold_changes() -> None:
@@ -104,14 +105,44 @@ def test_pipeline_redetects_cached_traces_when_threshold_changes() -> None:
     )
     marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(6, 12))
 
-    first = run_pipeline(
-        sample.file_path, GlobalConfig(min_peak_height=2_000), [marker], sample=sample
-    )
-    second = run_pipeline(
-        sample.file_path, GlobalConfig(min_peak_height=1_000), [marker], sample=sample
-    )
+    process_sample(sample, GlobalConfig(min_peak_height=2_000), [marker])
+    assert sample.marker_results is not None
+    assert sample.marker_results["M"].alleles == []
 
-    assert first["marker_results"]["M"]["alleles"] == []
-    assert second["marker_results"]["M"]["alleles"] == [8, 8]
+    process_sample(sample, GlobalConfig(min_peak_height=1_000), [marker])
+    assert sample.marker_results["M"].alleles == [8, 8]
     assert sample.peaks is not None
     assert [peak.intensity for peak in sample.peaks["VIC"]] == [1_500.0]
+
+
+@pytest.mark.parametrize(
+    "heights, alleles, reviewed",
+    [
+        ({100: 10_000, 98: 4_000}, [100, 100], False),
+        ({100: 10_000, 98: 7_000}, [100, 100], True),
+        ({100: 10_000, 98: 9_500}, [98, 100], False),
+        ({100: 10_000, 98: 4_000, 110: 8_000}, [100, 110], False),
+        ({100: 10_000, 110: 9_500, 120: 9_000}, [100, 110], True),
+    ],
+)
+def test_probabilistic_caller_handles_stutter_and_extra_peaks(
+    heights: dict[int, int], alleles: list[int], reviewed: bool
+) -> None:
+    marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(90, 130))
+    peaks = [Peak(float(size), float(height)) for size, height in heights.items()]
+
+    result = get_diploid_caller("probabilistic").call_genotype(
+        peaks, marker, GlobalConfig()
+    )
+
+    assert result.alleles == alleles
+    assert (result.confidence < 0.8) is reviewed
+
+
+@pytest.mark.parametrize(
+    "strategy", ["probabilistic", "strict_stutter", "lenient_ratio", "haploid"]
+)
+def test_failed_calls_have_no_confidence(strategy: str) -> None:
+    marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(100, 120))
+    result = get_diploid_caller(strategy).call_genotype([], marker, GlobalConfig())
+    assert (result.alleles, result.confidence, result.is_valid) == ([], 0.0, False)

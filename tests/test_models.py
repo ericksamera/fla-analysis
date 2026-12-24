@@ -4,13 +4,11 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from fla_pipeline.analysis.config import DistanceConfig as AnalysisDistanceConfig
 from fla_pipeline.config import DistanceConfig, GlobalConfig, MarkerConfig
-from fla_pipeline.config.session_config import SessionConfig
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
-from run_pipeline import sanitize_for_json
+from fla_pipeline.project_file import SessionConfig, session_json
 
 
 def test_legacy_numeric_alleles_are_normalized_without_truncation() -> None:
@@ -80,33 +78,26 @@ def test_null_optional_sample_containers_can_be_loaded() -> None:
     assert restored.marker_results is None
 
 
-def test_analysis_and_session_share_the_same_distance_config() -> None:
-    assert AnalysisDistanceConfig is DistanceConfig
-    distance = AnalysisDistanceConfig(
-        metric="bruvo", debug_mode=True, min_confidence=0.6
+def test_distance_settings_survive_a_project_round_trip() -> None:
+    distance = DistanceConfig(metric="bruvo", debug_mode=True, min_confidence=0.6)
+    project = SessionConfig.model_validate_json(
+        session_json([], [], GlobalConfig(), distance)
     )
-    session = SessionConfig(
-        version="test",
-        samples=[],
-        marker_list=[],
-        global_config=GlobalConfig(),
-        distance_config=distance,
-    )
-    restored = SessionConfig.model_validate_json(session.model_dump_json())
-    assert restored.distance_config == distance
+    assert project.distance_config == distance
 
 
 def test_legacy_distance_settings_remain_loadable() -> None:
     config = DistanceConfig.model_validate(
         {
             "metric": "allele_match",
+            # Removed settings must not stop an old project from opening.
             "imputation_strategy": "mode",
+            "impute_missing": True,
             "confidence_filter_enabled": False,
             "marker_exclusion_enabled": False,
         }
     )
     assert config.metric == "allele_match"
-    assert config.imputation_strategy == "mode"
     assert not config.confidence_filter_enabled
     assert not config.marker_exclusion_enabled
 
@@ -122,12 +113,3 @@ def test_marker_repeat_is_optional_only_without_binning() -> None:
         MarkerConfig(marker="M1", channel="6-FAM", bins=(100, 120), repeat_unit=0)
     with pytest.raises(ValidationError, match="ascending"):
         MarkerConfig(marker="M1", channel="6-FAM", bins=(120, 100), repeat_unit=4)
-
-
-def test_cli_serializer_handles_model_properties_and_numpy() -> None:
-    genotype = GenotypeResult("M1", [100, 104])
-    result = sanitize_for_json(
-        {"genotype": genotype, "positions": np.array([1.0, 2.0])}
-    )
-    assert result == {"genotype": genotype.to_dict(), "positions": [1.0, 2.0]}
-    json.dumps(result)

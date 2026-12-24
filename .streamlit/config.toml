@@ -1,0 +1,3 @@
+[theme]
+# Red is reserved for destructive actions and failed calls.
+primaryColor = "#2563eb"

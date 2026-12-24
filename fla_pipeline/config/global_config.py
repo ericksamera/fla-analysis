@@ -1,23 +1,31 @@
-# fla_pipeline/config/global_config.py
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+
+Fraction = Annotated[float, Field(ge=0.0, le=1.0)]
+NonNegative = Annotated[float, Field(ge=0.0)]
 
 
 class GlobalConfig(BaseModel):
-    ploidy: int = 2
-    min_peak_height: int = 1000
-    min_peak_position: int = 5
-    relative_peak_threshold: float = 0.3
-    bin_tolerance: int = 1
-    bin_extend: int = 2
-    intensity_weight: float = 1.0
-    ratio_weight: float = 1.0
-    stutter_weight: float = 1.0
-    stutter_ratio_threshold: float = 0.85
-    stutter_tolerance: float = 0.5
-    instrument_saturation_value: float = 30_000
-    qc_confidence_scale: float = 0.75
-    diploid_strategy: str = "probabilistic"
-    liz_peak_penalty_ratio: float = 1.25
-    min_genotype_confidence: float = 0.0
-    stutter_step_decay: float = 0.5
+    model_config = ConfigDict(validate_assignment=True)
+
+    # Above 2 can be loaded from old projects, but not analyzed.
+    ploidy: int = Field(default=2, ge=1)
+    min_peak_height: int = Field(default=1000, ge=0)
+    min_peak_position: int = Field(default=5, ge=0)
+    relative_peak_threshold: Fraction = 0.3
+    bin_tolerance: int = Field(default=1, ge=0)
+    bin_extend: int = Field(default=2, ge=0)
+    ratio_weight: NonNegative = 1.0
+    stutter_weight: NonNegative = 1.0
+    stutter_ratio_threshold: Fraction = 0.85
+    stutter_tolerance: NonNegative = 0.5
+    instrument_saturation_value: float = Field(default=30_000, gt=0)
+    qc_confidence_scale: NonNegative = 0.75
+    # Each name is registered in fla_pipeline/calling/callers.py.
+    diploid_strategy: Literal[
+        "probabilistic", "strict_stutter", "lenient_ratio", "haploid"
+    ] = "probabilistic"
+    liz_peak_penalty_ratio: NonNegative = 1.25
+    min_genotype_confidence: Fraction = 0.0
+    stutter_step_decay: Fraction = 0.5

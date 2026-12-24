@@ -1,9 +1,19 @@
 from dataclasses import dataclass, field
-from fla_pipeline.models.peak import Peak
-from fla_pipeline.models.genotype import GenotypeResult
-from typing import Optional, Dict, Any
-import numpy as np
+from typing import Any
 from uuid import uuid4
+
+import numpy as np
+
+from fla_pipeline.models.genotype import GenotypeResult
+from fla_pipeline.models.peak import Peak
+
+
+def _to_json_list(values: np.ndarray) -> list:
+    """Whole numbers (raw intensities) are written as ints to keep files small."""
+    whole = values.astype(np.int64) if np.isfinite(values).all() else None
+    if whole is not None and np.array_equal(whole, values):
+        return whole.tolist()
+    return values.tolist()
 
 
 @dataclass
@@ -11,28 +21,27 @@ class Sample:
     sample_id: str
     file_path: str
     sample_uid: str = field(default_factory=lambda: str(uuid4()))
-    fsa_data: Optional[Dict[str, Any]] = None
-    peaks: Optional[Dict[str, list[Peak]]] = None
-    suppressed_peaks: Optional[Dict[str, list[tuple[float, float]]]] = field(
+    fsa_data: dict[str, Any] | None = None
+    peaks: dict[str, list[Peak]] | None = None
+    suppressed_peaks: dict[str, list[tuple[float, float]]] | None = field(
         default_factory=dict
     )
-    marker_results: Optional[Dict[str, GenotypeResult]] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
-    run_metrics: Dict[str, Any] = field(default_factory=dict)
+    marker_results: dict[str, GenotypeResult] | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "sample_id": self.sample_id,
             "file_path": self.file_path,
             "sample_uid": self.sample_uid,
             "metadata": self.metadata,
-            "run_metrics": self.run_metrics,
             "fsa_data": (
                 {
                     "name": self.fsa_data.get("name"),
                     "smap": self.fsa_data["smap"].tolist(),
                     "channels": {
-                        k: v.tolist() for k, v in self.fsa_data["channels"].items()
+                        k: _to_json_list(v)
+                        for k, v in self.fsa_data["channels"].items()
                     },
                 }
                 if self.fsa_data
@@ -51,8 +60,16 @@ class Sample:
             ),
         }
 
+    @property
+    def name(self) -> str:
+        return str(self.metadata.get("Sample Name", self.sample_id))
+
+    @property
+    def population(self) -> str:
+        return str(self.metadata.get("Population", "Unknown"))
+
     @staticmethod
-    def from_dict(data: Dict[str, Any]) -> "Sample":
+    def from_dict(data: dict[str, Any]) -> "Sample":
         if data.get("_type") == "Sample":
             data = data["data"]
         sample = Sample(
@@ -60,7 +77,6 @@ class Sample:
             file_path=data["file_path"],
             sample_uid=data.get("sample_uid", str(uuid4())),
             metadata=data.get("metadata", {}),
-            run_metrics=data.get("run_metrics", {}),
             suppressed_peaks={
                 channel: [
                     (float(position), float(intensity)) for position, intensity in peaks
@@ -91,7 +107,3 @@ class Sample:
             }
 
         return sample
-
-    @property
-    def dict(self) -> Dict[str, Any]:
-        return self.to_dict()

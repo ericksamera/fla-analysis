@@ -1,18 +1,34 @@
 from dataclasses import dataclass, field
-from typing import List, Optional, Dict, Any
+from typing import Any
 
 
 @dataclass
 class GenotypeResult:
     marker: str
-    alleles: List[int]
+    alleles: list[int]
     confidence: float = 1.0
     is_valid: bool = True
-    strategy: Optional[str] = None
-    qc_flags: List[str] = field(default_factory=list)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    strategy: str | None = None
+    qc_flags: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+    # Set once a person has reviewed the call; see fla_pipeline/review.py.
+    auto_alleles: list[int] | None = None
+    auto_confidence: float | None = None
+    review: dict[str, Any] | None = None
+    review_history: list[dict[str, Any]] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    @staticmethod
+    def no_call(marker: str, strategy: str, reason: str) -> "GenotypeResult":
+        return GenotypeResult(
+            marker=marker,
+            alleles=[],
+            confidence=0.0,
+            is_valid=False,
+            strategy=strategy,
+            qc_flags=[reason],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
         return {
             "marker": self.marker,
             "alleles": self.alleles,
@@ -21,10 +37,14 @@ class GenotypeResult:
             "strategy": self.strategy,
             "qc_flags": self.qc_flags,
             "metadata": self.metadata,
+            "auto_alleles": self.auto_alleles,
+            "auto_confidence": self.auto_confidence,
+            "review": self.review,
+            "review_history": self.review_history,
         }
 
     @staticmethod
-    def from_dict(data: Dict[str, Any]) -> "GenotypeResult":
+    def from_dict(data: dict[str, Any]) -> "GenotypeResult":
         if data.get("_type") == "GenotypeResult":
             data = data["data"]
         # Older sessions may store whole-base-pair allele sizes as strings.
@@ -39,13 +59,14 @@ class GenotypeResult:
         return GenotypeResult(
             marker=data["marker"],
             alleles=alleles,
-            confidence=float(data.get("confidence", 1.0)),
-            is_valid=bool(data.get("is_valid", True)),
+            # Older sessions stored failed calls with full confidence.
+            confidence=float(data.get("confidence", 1.0)) if alleles else 0.0,
+            is_valid=bool(alleles) and bool(data.get("is_valid", True)),
             strategy=data.get("strategy"),
             qc_flags=data.get("qc_flags", []),
             metadata=data.get("metadata", {}),
+            auto_alleles=data.get("auto_alleles"),
+            auto_confidence=data.get("auto_confidence"),
+            review=data.get("review"),
+            review_history=data.get("review_history") or [],
         )
-
-    @property
-    def dict(self) -> Dict[str, Any]:
-        return self.to_dict()

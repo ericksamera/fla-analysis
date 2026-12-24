@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 @dataclass
@@ -8,10 +8,10 @@ class Peak:
     intensity: float
     saturated: bool = False
     note: str = ""
-    corrected_intensity: Optional[float] = None
+    corrected_intensity: float | None = None
     width: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "position": float(self.position),
             "intensity": float(self.intensity),
@@ -26,7 +26,7 @@ class Peak:
         }
 
     @staticmethod
-    def from_dict(data: Dict[str, Any]) -> "Peak":
+    def from_dict(data: dict[str, Any]) -> "Peak":
         return Peak(
             position=float(data["position"]),
             intensity=float(data["intensity"]),
@@ -39,7 +39,3 @@ class Peak:
             ),
             width=float(data.get("width", 0.0)),
         )
-
-    @property
-    def dict(self) -> Dict[str, Any]:
-        return self.to_dict()

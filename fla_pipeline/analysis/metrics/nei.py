@@ -1,9 +1,10 @@
-from fla_pipeline.analysis.metrics.base import BaseDistanceMetric
-from fla_pipeline.models.genotype import GenotypeResult
-from fla_pipeline.config.marker_config import MarkerConfig
 from collections import Counter
-from typing import Optional
+
 import numpy as np
+
+from fla_pipeline.analysis.metrics.base import BaseDistanceMetric
+from fla_pipeline.config.marker_config import MarkerConfig
+from fla_pipeline.models.genotype import GenotypeResult
 
 
 class NeiDistanceMetric(BaseDistanceMetric):
@@ -11,7 +12,7 @@ class NeiDistanceMetric(BaseDistanceMetric):
 
     def compute(
         self, geno1: GenotypeResult, geno2: GenotypeResult, marker_cfg: MarkerConfig
-    ) -> Optional[float]:
+    ) -> float | None:
         if not geno1.alleles or not geno2.alleles:
             self.log(f"Missing alleles for marker {marker_cfg.marker}")
             return None

@@ -1,11 +1,10 @@
-# fla_pipeline/analysis/metrics/bruvo.py
+import itertools
+
+import numpy as np
 
 from fla_pipeline.analysis.metrics.base import BaseDistanceMetric
-from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.config.marker_config import MarkerConfig
-from typing import Optional
-import itertools
-import numpy as np
+from fla_pipeline.models.genotype import GenotypeResult
 
 
 class BruvoDistanceMetric(BaseDistanceMetric):
@@ -13,7 +12,7 @@ class BruvoDistanceMetric(BaseDistanceMetric):
 
     def compute(
         self, geno1: GenotypeResult, geno2: GenotypeResult, marker_cfg: MarkerConfig
-    ) -> Optional[float]:
+    ) -> float | None:
         alleles1 = sorted(geno1.alleles)
         alleles2 = sorted(geno2.alleles)
 
@@ -22,8 +21,9 @@ class BruvoDistanceMetric(BaseDistanceMetric):
             return None
 
         repeat_unit = marker_cfg.repeat_unit or 1
-        g1_counts = [round(a / repeat_unit) for a in alleles1]
-        g2_counts = [round(a / repeat_unit) for a in alleles2]
+        # Not rounded: rounding merges alleles that sit between whole repeats.
+        g1_counts = [a / repeat_unit for a in alleles1]
+        g2_counts = [a / repeat_unit for a in alleles2]
 
         score = self._bruvo_distance(g1_counts, g2_counts)
         self.log(
@@ -31,7 +31,7 @@ class BruvoDistanceMetric(BaseDistanceMetric):
         )
         return score
 
-    def _bruvo_distance(self, g1: list[int], g2: list[int]) -> float:
+    def _bruvo_distance(self, g1: list[float], g2: list[float]) -> float:
         n1, n2 = len(g1), len(g2)
         best = np.inf
 
@@ -50,7 +50,7 @@ class BruvoDistanceMetric(BaseDistanceMetric):
 
         return best if best != np.inf else 1.0
 
-    def _min_perm_distance(self, g1: list[int], g2: list[int]) -> float:
+    def _min_perm_distance(self, g1: list[float], g2: list[float]) -> float:
         best = np.inf
         for perm in itertools.permutations(g2):
             distances = [1 - 2 ** (-abs(a - b)) for a, b in zip(g1, perm)]

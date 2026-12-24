@@ -1,14 +1,11 @@
-# interface/plotting/population_plots.py
-
 import pandas as pd
 import plotly.express as px
-from typing import Optional
 
 
 def plot_pcoa(
     coords: pd.DataFrame,
     metadata: dict,
-    color_by: Optional[str] = None,
+    color_by: str | None = None,
     title: str = "PCoA of Genetic Distances",
 ):
     df = coords.copy()

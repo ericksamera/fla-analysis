@@ -1,15 +1,61 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fla-analysis"
+description = "Microsatellite genotype calling, review and population analysis"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+# What the analysis code needs. After changing any list here, rebuild the locked
+# requirements files with the commands in the README.
+dependencies = [
+    "biopython",
+    "numpy",
+    "pandas",
+    "pydantic>=2",
+    "scipy",
+]
+
+[project.optional-dependencies]
+app = [
+    "plotly",
+    "streamlit>=1.68",
+]
+dev = [
+    "black",
+    "mypy>=1.14",
+    "pandas-stubs",
+    "pytest",
+    "ruff",
+    "scipy-stubs",
+]
+
+[project.scripts]
+fla-call = "fla_pipeline.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "fla_pipeline.config.version.__VERSION__" }
+
+[tool.setuptools.packages.find]
+include = ["fla_pipeline*"]
+
 [tool.black]
 line-length = 88
-target-version = ["py310"]
+target-version = ["py311"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F"]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
 
 [tool.mypy]
+mypy_path = "tests"
 check_untyped_defs = true
 warn_unused_ignores = true
 
@@ -21,4 +67,4 @@ follow_untyped_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "tests"]

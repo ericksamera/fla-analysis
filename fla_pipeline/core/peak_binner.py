@@ -1,16 +1,15 @@
-# fla_pipeline/core/peak_binner.py
+from collections import defaultdict
 
-from fla_pipeline.models.peak import Peak
+import numpy as np
+
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
-from typing import List, Tuple, Dict
-from collections import defaultdict
-import numpy as np
+from fla_pipeline.models.peak import Peak
 
 
 def bin_peaks(
-    peaks: List[Peak], marker: MarkerConfig, config: GlobalConfig
-) -> Tuple[List[Peak], List[str]]:
+    peaks: list[Peak], marker: MarkerConfig, config: GlobalConfig
+) -> tuple[list[Peak], list[str]]:
     bmin, bmax = marker.bins
     repeat = marker.repeat_unit or 1
     tolerance = repeat * config.bin_tolerance
@@ -22,7 +21,7 @@ def bin_peaks(
     bins = np.arange(extended_min, extended_max + 1, repeat)
 
     # Step 2: Assign peaks to closest bin if within tolerance
-    bin_to_peaks: Dict[float, List[Peak]] = defaultdict(list)
+    bin_to_peaks: dict[float, list[Peak]] = defaultdict(list)
     for peak in peaks:
         closest_bin = float(min(bins, key=lambda b: abs(peak.position - b)))
         if abs(peak.position - closest_bin) <= tolerance:

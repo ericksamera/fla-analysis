@@ -1,14 +1,14 @@
-# fla_pipeline/analysis/distance.py
+from typing import Any
 
-from fla_pipeline.analysis.config import DistanceConfig
-from fla_pipeline.analysis.metrics.nei import NeiDistanceMetric
-from fla_pipeline.analysis.metrics.bruvo import BruvoDistanceMetric
-from fla_pipeline.analysis.metrics.base import BaseDistanceMetric
-from fla_pipeline.models.genotype import GenotypeResult
-from fla_pipeline.config.marker_config import MarkerConfig
-from typing import Any, Dict, List, Optional
-import pandas as pd
 import numpy as np
+import pandas as pd
+
+from fla_pipeline.analysis.metrics.base import BaseDistanceMetric
+from fla_pipeline.analysis.metrics.bruvo import BruvoDistanceMetric
+from fla_pipeline.analysis.metrics.nei import NeiDistanceMetric
+from fla_pipeline.config import DistanceConfig
+from fla_pipeline.config.marker_config import MarkerConfig
+from fla_pipeline.models.genotype import GenotypeResult
 
 # Metric registry
 DISTANCE_REGISTRY: dict[str, type[BaseDistanceMetric]] = {
@@ -21,9 +21,9 @@ DISTANCE_REGISTRY: dict[str, type[BaseDistanceMetric]] = {
 class DistanceCalculator:
     def __init__(
         self,
-        genotype_matrix: Dict[str, Dict[str, GenotypeResult]],
-        marker_configs: Dict[str, MarkerConfig],
-        sample_metadata: Optional[Dict[str, Dict[str, Any]]] = None,
+        genotype_matrix: dict[str, dict[str, GenotypeResult]],
+        marker_configs: dict[str, MarkerConfig],
+        sample_metadata: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self.genotypes = genotype_matrix  # sample -> marker -> GenotypeResult
         self.marker_configs = marker_configs
@@ -38,80 +38,56 @@ class DistanceCalculator:
             raise ValueError(f"Unknown distance metric: {config.metric}")
         metric: BaseDistanceMetric = metric_cls(debug=config.debug_mode)
 
-        dist_matrix = pd.DataFrame(np.nan, index=self.samples, columns=self.samples)
-        self.included_markers.clear()
+        # Filter once per marker, not once per pair of samples.
+        usable: dict[str, dict[str, GenotypeResult]] = {}
+        for marker in sorted(self.marker_configs):
+            calls = {
+                sample: results[marker]
+                for sample, results in self.genotypes.items()
+                if marker in results and self._is_usable(results[marker], config)
+            }
+            enough = (
+                not config.marker_exclusion_enabled
+                or len(calls) >= config.min_sample_count
+            )
+            if calls and enough:
+                usable[marker] = calls
+        self.included_markers = list(usable)
 
-        for i, s1 in enumerate(self.samples):
-            for j, s2 in enumerate(self.samples):
-                if j < i:
-                    continue
+        n = len(self.samples)
+        totals = np.zeros((n, n))
+        counts = np.zeros((n, n))
+        # Many samples share a genotype, so each distinct pair is computed once.
+        cache: dict[tuple, float | None] = {}
+        for marker, calls in usable.items():
+            marker_cfg = self.marker_configs[marker]
+            cache.clear()
+            present = [(i, calls[s]) for i, s in enumerate(self.samples) if s in calls]
+            for position, (i, geno1) in enumerate(present):
+                for j, geno2 in present[position:]:
+                    pair = (tuple(geno1.alleles), tuple(geno2.alleles))
+                    # Debug logs should list every comparison.
+                    if config.debug_mode or pair not in cache:
+                        cache[pair] = metric.compute(geno1, geno2, marker_cfg)
+                    value = cache[pair]
+                    if value is not None:
+                        totals[i, j] += value
+                        counts[i, j] += 1
 
-                markers = self._shared_markers(s1, s2, config)
-
-                if not markers:
-                    dist_matrix.at[s1, s2] = 1.0
-                    dist_matrix.at[s2, s1] = 1.0
-                    continue
-
-                distances = []
-                for marker in markers:
-                    geno1 = self.genotypes[s1].get(marker)
-                    geno2 = self.genotypes[s2].get(marker)
-                    marker_cfg = self.marker_configs.get(marker)
-                    if geno1 is None or geno2 is None or marker_cfg is None:
-                        continue
-
-                    result = metric.compute(geno1, geno2, marker_cfg)
-                    if result is not None:
-                        distances.append(result)
-
-                avg = sum(distances) / len(distances) if distances else 1.0
-                dist_matrix.at[s1, s2] = avg
-                dist_matrix.at[s2, s1] = avg
+        # Pairs with nothing to compare are placed at the maximum distance.
+        upper = np.divide(totals, counts, out=np.ones((n, n)), where=counts > 0)
+        matrix = np.triu(upper, 1)
+        matrix = matrix + matrix.T
 
         self.debug_logs = metric.get_logs()
-        return dist_matrix
+        return pd.DataFrame(matrix, index=self.samples, columns=self.samples)
 
-    def _shared_markers(self, s1: str, s2: str, config: DistanceConfig) -> List[str]:
-        g1 = self.genotypes[s1]
-        g2 = self.genotypes[s2]
-
-        markers = set(g1) & set(g2) & set(self.marker_configs)
-        filtered: list[str] = []
-
-        for marker in sorted(markers):
-            geno1 = g1.get(marker)
-            geno2 = g2.get(marker)
-
-            if not geno1 or not geno2:
-                continue
-            if config.confidence_filter_enabled and (
-                geno1.confidence < config.min_confidence
-                or geno2.confidence < config.min_confidence
-            ):
-                continue
-
-            if config.marker_exclusion_enabled:
-                sample_count = sum(
-                    1
-                    for g in self.genotypes.values()
-                    if marker in g
-                    and (
-                        not config.confidence_filter_enabled
-                        or g[marker].confidence >= config.min_confidence
-                    )
-                )
-                if sample_count < config.min_sample_count:
-                    continue
-
-            filtered.append(marker)
-
-        # Save for UI preview
-        preview_sample = self.samples[1] if len(self.samples) > 1 else self.samples[0]
-        if s1 == self.samples[0] and s2 == preview_sample:  # only once
-            self.included_markers = filtered
-
-        return filtered
+    @staticmethod
+    def _is_usable(result: GenotypeResult, config: DistanceConfig) -> bool:
+        return bool(result.alleles) and (
+            not config.confidence_filter_enabled
+            or result.confidence >= config.min_confidence
+        )
 
     def perform_pcoa(
         self, distance_matrix: pd.DataFrame, n_components: int = 2
@@ -149,5 +125,5 @@ class DistanceCalculator:
     def get_debug_log(self) -> str:
         return "\n".join(self.debug_logs)
 
-    def get_included_markers(self) -> List[str]:
+    def get_included_markers(self) -> list[str]:
         return self.included_markers

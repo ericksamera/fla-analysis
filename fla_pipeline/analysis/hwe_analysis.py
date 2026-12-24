@@ -1,6 +1,7 @@
-import pandas as pd
+import math
 from collections import Counter
-from scipy.stats import chisquare
+
+import pandas as pd
 
 
 def compute_hwe_stats(genotype_df: pd.DataFrame, marker_configs: dict) -> list[dict]:
@@ -12,12 +13,10 @@ def compute_hwe_stats(genotype_df: pd.DataFrame, marker_configs: dict) -> list[d
 
     for marker in sorted(marker_configs.keys()):
         sub_df = genotype_df[genotype_df["Marker"] == marker]
-        alleles = []
-
-        for g in sub_df["Genotype"]:
-            parts = str(g).split("/")
-            if len(parts) == 2:
-                alleles.extend(parts)
+        # Failed calls and haploid genotypes cannot contribute to the test.
+        pairs = [str(g).split("/") for g in sub_df["Genotype"]]
+        genotypes = [tuple(sorted(pair)) for pair in pairs if len(pair) == 2]
+        alleles = [allele for pair in genotypes for allele in pair]
 
         if not alleles:
             continue
@@ -42,17 +41,22 @@ def compute_hwe_stats(genotype_df: pd.DataFrame, marker_configs: dict) -> list[d
             p = freqs[alleles_sorted[0]]
             q = freqs[alleles_sorted[1]]
             expected = {
-                f"{alleles_sorted[0]}/{alleles_sorted[0]}": p**2 * len(sub_df),
-                f"{alleles_sorted[1]}/{alleles_sorted[1]}": q**2 * len(sub_df),
-                f"{alleles_sorted[0]}/{alleles_sorted[1]}": 2 * p * q * len(sub_df),
+                (alleles_sorted[0], alleles_sorted[0]): p**2 * len(genotypes),
+                (alleles_sorted[1], alleles_sorted[1]): q**2 * len(genotypes),
+                (alleles_sorted[0], alleles_sorted[1]): 2 * p * q * len(genotypes),
             }
 
-            observed = Counter(sub_df["Genotype"])
+            observed = Counter(genotypes)
             observed_counts = [observed.get(g, 0) for g in expected]
             expected_counts = list(expected.values())
 
             if all(e >= 1 for e in expected_counts):
-                chi2, pval = chisquare(f_obs=observed_counts, f_exp=expected_counts)
+                # One allele frequency is estimated from the data, leaving 1 df.
+                statistic = sum(
+                    (observed - expected) ** 2 / expected
+                    for observed, expected in zip(observed_counts, expected_counts)
+                )
+                pval = math.erfc(math.sqrt(statistic / 2))
                 entry["p_value"] = round(pval, 4)
                 entry["hwe_tested"] = True
             else:
@@ -63,21 +67,3 @@ def compute_hwe_stats(genotype_df: pd.DataFrame, marker_configs: dict) -> list[d
         results.append(entry)
 
     return results
-
-
-def display_hwe_results(hwe_results: list[dict]):
-    import streamlit as st
-
-    st.subheader("Hardy-Weinberg Equilibrium & Allele Summary")
-    with st.expander("Per-marker allele frequencies and HWE test", expanded=False):
-        for result in hwe_results:
-            st.markdown(f"**{result['marker']}**")
-            st.write(
-                "Allele frequencies:",
-                {a: f"{f:.2f}" for a, f in result["allele_frequencies"].items()},
-            )
-
-            if result["hwe_tested"]:
-                st.write(f"Hardy-Weinberg p-value: `{result['p_value']}`")
-            elif result["hwe_message"]:
-                st.write(result["hwe_message"])

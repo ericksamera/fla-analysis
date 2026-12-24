@@ -1,15 +1,18 @@
-# streamlit_app.py
-
 import streamlit as st
-from interface.backend.session import initialize_session_state
-from interface.backend.session_io import (
-    normalize_session_state,
+from streamlit.navigation.page import StreamlitPage
+
+from fla_pipeline.config.version import __COMMENT__, __VERSION__
+from interface.components.session_controls import (
     session_export_button,
     session_import_button,
     session_restart_button,
+    unsaved_reviews_notice,
 )
-
-from fla_pipeline.config import __VERSION__, __COMMENT__
+from interface.session import (
+    initialize_session_state,
+    normalize_session_state,
+    show_import_warnings,
+)
 
 st.set_page_config(
     page_title="FLAre | FLA reporter",
@@ -33,50 +36,31 @@ def main() -> None:
 
         with col_reset:
             session_restart_button()
+        unsaved_reviews_notice()
 
-    custom_pages = {
-        "Analysis Tools": [
-            st.Page("interface/home.py", title="Home", icon=":material/info:")
-        ]
-    }
-
-    custom_pages["Analysis Tools"].append(
-        st.Page(
-            "interface/file_processor.py",
-            title="Experiment Setup",
-            icon=":material/file_present:",
-        )
-    )
-
-    if st.session_state.samples:
-        custom_pages["Analysis Tools"].append(
-            st.Page(
-                "interface/sample_metadata.py",
-                title="Sample Metadata Editor",
-                icon=":material/view_list:",
-            )
+    def page(name: str, title: str, icon: str) -> StreamlitPage:
+        return st.Page(
+            f"interface/pages/{name}.py", title=title, icon=f":material/{icon}:"
         )
 
-        custom_pages["Analysis Tools"].append(
-            st.Page(
-                "interface/peak_visualizer.py",
-                title="Peak Viewer",
-                icon=":material/insights:",
-            )
-        )
+    samples = st.session_state.samples
+    pages = [
+        page("home", "Home", "info"),
+        page("setup", "Experiment Setup", "file_present"),
+    ]
+    results_page = None
+    if samples:
+        pages.append(page("metadata", "Sample Metadata Editor", "view_list"))
+        pages.append(page("peak_viewer", "Peak Viewer", "insights"))
+    if any(sample.marker_results for sample in samples.values()):
+        results_page = page("review", "Results & Review", "fact_check")
+        pages += [results_page, page("analysis", "Analysis", "analytics")]
 
-        if not st.session_state.genotype_results_df.empty:
-            custom_pages["Analysis Tools"].append(
-                st.Page(
-                    "interface/population_analysis.py",
-                    title="Analysis",
-                    icon=":material/analytics:",
-                )
-            )
-
-    # Register pages
-    page = st.navigation(custom_pages)
-    page.run()
+    current_page = st.navigation({"Analysis Tools": pages})
+    if st.session_state.pop("open_results", False) and results_page is not None:
+        st.switch_page(results_page)
+    show_import_warnings()
+    current_page.run()
 
     st.divider()
     st.caption(

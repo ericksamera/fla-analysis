@@ -1,9 +1,7 @@
-# fla_pipeline/analysis/metrics/base.py
-
 from abc import ABC, abstractmethod
-from fla_pipeline.models.genotype import GenotypeResult
+
 from fla_pipeline.config.marker_config import MarkerConfig
-from typing import Optional
+from fla_pipeline.models.genotype import GenotypeResult
 
 
 class BaseDistanceMetric(ABC):
@@ -16,7 +14,7 @@ class BaseDistanceMetric(ABC):
     @abstractmethod
     def compute(
         self, geno1: GenotypeResult, geno2: GenotypeResult, marker_cfg: MarkerConfig
-    ) -> Optional[float]: ...
+    ) -> float | None: ...
 
     def log(self, msg: str) -> None:
         if self.debug:

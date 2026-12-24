@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from fla_pipeline.config.marker_config import MarkerConfig
+from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
 from interface.plotting.channel_traces import (
@@ -13,9 +13,9 @@ from interface.plotting.channel_traces import (
 def test_trace_functions_report_missing_fsa_data():
     sample = Sample("sample_a", "sample_a.fsa")
     with pytest.raises(ValueError, match="no FSA trace data"):
-        make_total_trace_figure(sample, [], {})
+        make_total_trace_figure(sample, [], GlobalConfig())
     with pytest.raises(ValueError, match="no FSA trace data"):
-        make_per_channel_figure("6-FAM", sample, [], {})
+        make_per_channel_figure("6-FAM", sample, [], GlobalConfig())
 
 
 def test_per_channel_plot_accepts_unbinned_marker_and_no_suppression():
@@ -36,11 +36,11 @@ def test_per_channel_plot_accepts_unbinned_marker_and_no_suppression():
         bins=(80, 120),
         binning_enabled=False,
     )
-    fig = make_per_channel_figure("6-FAM", sample, [marker], {})
+    fig = make_per_channel_figure("6-FAM", sample, [marker], GlobalConfig())
     assert fig.layout.xaxis.title.text == "Size (bp)"
     assert len(fig.data) == 2
     with pytest.raises(ValueError, match="no channel 'VIC'"):
-        make_per_channel_figure("VIC", sample, [marker], {})
+        make_per_channel_figure("VIC", sample, [marker], GlobalConfig())
 
 
 def test_trace_without_size_map_uses_scan_indices():
@@ -53,8 +53,8 @@ def test_trace_without_size_map_uses_scan_indices():
         },
     )
     for fig in (
-        make_total_trace_figure(sample, [], {}),
-        make_per_channel_figure("6-FAM", sample, [], {}),
+        make_total_trace_figure(sample, [], GlobalConfig()),
+        make_per_channel_figure("6-FAM", sample, [], GlobalConfig()),
     ):
         assert fig.layout.xaxis.title.text == "Scan index"
         np.testing.assert_array_equal(fig.data[0].x, [0.0, 1.0, 2.0])

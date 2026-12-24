@@ -1,13 +1,13 @@
 import numpy as np
-from numpy.typing import NDArray
 import pytest
+from numpy.typing import NDArray
 
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.core.peak_binner import bin_peaks
 from fla_pipeline.core.peak_detector import detect_peaks
+from fla_pipeline.core.saturation import correct_if_saturated
 from fla_pipeline.models.peak import Peak
-from fla_pipeline.utils.saturation import correct_if_saturated
 
 
 def test_detect_peaks_empty_input_has_complete_result() -> None:
@@ -72,7 +72,7 @@ def test_saturation_plateau_at_trace_end_is_bounded(
     ) -> tuple[float, float, float]:
         return 130.0, 4.0, -0.5
 
-    monkeypatch.setattr("fla_pipeline.utils.saturation.fit_gaussian_peak", fitted_peak)
+    monkeypatch.setattr("fla_pipeline.core.saturation.fit_gaussian_peak", fitted_peak)
     result = correct_if_saturated(
         3,
         np.arange(5, dtype=float),
