@@ -1,33 +1,30 @@
-from typing import Any
+from typing import BinaryIO
 
 import numpy as np
 from Bio import SeqIO
 
+from fla_pipeline.models.trace import Trace
 
-def load_fsa(file_path: str) -> dict[str, Any]:
-    """
-    Loads an FSA file and extracts channel traces and size map.
+# Where the instrument software stores each processed dye.
+CHANNEL_TAGS = {
+    "6-FAM": "DATA9",
+    "VIC": "DATA10",
+    "NED": "DATA11",
+    "PET": "DATA12",
+    "LIZ": "DATA205",  # Size standard
+}
+SIZE_TAG = "SMap2"
 
-    Args:
-        file_path (str): Path to the .fsa or .ab1 file.
 
-    Returns:
-        Dict with keys:
-            - name: str (filename)
-            - smap: np.ndarray (size values)
-            - channels: Dict[str, np.ndarray] (intensity values per dye channel)
-    """
-    fsa = SeqIO.read(file_path, "abi")
-    raw = fsa.annotations["abif_raw"]
-
-    # Convert to numpy arrays
-    smap = np.array(raw.get("SMap2", []), dtype=float)
-    channels = {
-        "6-FAM": np.array(raw.get("DATA9", []), dtype=float),
-        "VIC": np.array(raw.get("DATA10", []), dtype=float),
-        "NED": np.array(raw.get("DATA11", []), dtype=float),
-        "PET": np.array(raw.get("DATA12", []), dtype=float),
-        "LIZ": np.array(raw.get("DATA205", []), dtype=float),  # Size standard
-    }
-
-    return {"name": fsa.name, "smap": smap, "channels": channels}
+def load_fsa(source: str | BinaryIO) -> Trace:
+    """Read a .fsa or .ab1 file, given its path or an open binary file."""
+    record = SeqIO.read(source, "abi")
+    raw = record.annotations["abif_raw"]
+    return Trace(
+        name=record.name,
+        smap=np.array(raw.get(SIZE_TAG, []), dtype=float),
+        channels={
+            dye: np.array(raw.get(tag, []), dtype=float)
+            for dye, tag in CHANNEL_TAGS.items()
+        },
+    )

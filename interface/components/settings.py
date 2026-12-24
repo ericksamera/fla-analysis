@@ -1,6 +1,6 @@
 import streamlit as st
 
-from fla_pipeline.config.global_config import GlobalConfig
+from interface.session import project
 
 PLOIDY_LABELS = {
     1: "Haploid (n)",
@@ -8,13 +8,8 @@ PLOIDY_LABELS = {
 }
 
 
-def instantiate_global_config():
-    if "config" not in st.session_state or st.session_state.config is None:
-        st.session_state.config = GlobalConfig()
-
-
 def global_config_ui():
-    cfg = st.session_state.config
+    cfg = project().config
     # Older sessions may have been saved with a polyploid setting. Ask for a
     # choice instead of silently analyzing them as diploid.
     ploidy_supported = cfg.ploidy in PLOIDY_LABELS
@@ -50,8 +45,6 @@ def global_config_ui():
             min_value=1,
             value=1000 if not cfg.min_peak_height else cfg.min_peak_height,
         )
-
-        st.session_state.config = cfg
 
     if not ploidy_supported and cfg.ploidy in PLOIDY_LABELS:
         st.rerun()  # refresh the Run button, which is drawn before this section

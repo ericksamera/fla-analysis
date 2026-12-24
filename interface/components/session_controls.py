@@ -6,27 +6,21 @@ from typing import BinaryIO
 import streamlit as st
 from pydantic import ValidationError
 
-from fla_pipeline.config import GlobalConfig
 from fla_pipeline.config.checks import explain
-from fla_pipeline.project_file import session_json
-from interface.session import load_project
+from interface.session import load_project, project
 
 
 def session_export_button() -> None:
     state = st.session_state
-    samples = list(state["samples"].values())
-    markers = list(state["marker_list"])
-    config = state["config"] or GlobalConfig()
-    distance_config = state.get("distance_config")
-
+    current = project()
     st.download_button(
         "Export",
         # Built only when clicked, because the traces can be large.
-        data=lambda: session_json(samples, markers, config, distance_config),
+        data=current.to_json,
         file_name="fla_session.json",
         mime="application/json",
         width="stretch",
-        disabled=not (samples or markers),
+        disabled=not (current.samples or current.markers),
         help="Save the whole project, including traces and reviews",
         on_click=lambda: state.update({"unsaved_reviews": 0}),
     )

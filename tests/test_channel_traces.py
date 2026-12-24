@@ -4,6 +4,7 @@ import pytest
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
+from fla_pipeline.models.trace import Trace
 from interface.plotting.channel_traces import (
     make_per_channel_figure,
     make_total_trace_figure,
@@ -22,10 +23,11 @@ def test_per_channel_plot_accepts_unbinned_marker_and_no_suppression():
     sample = Sample(
         "sample_a",
         "sample_a.fsa",
-        fsa_data={
-            "smap": np.array([99.0, 100.0, 101.0]),
-            "channels": {"6-FAM": np.array([0.0, 2000.0, 0.0])},
-        },
+        trace=Trace(
+            name="sample_a",
+            smap=np.array([99.0, 100.0, 101.0]),
+            channels={"6-FAM": np.array([0.0, 2000.0, 0.0])},
+        ),
         peaks={"6-FAM": [Peak(100.0, 2000.0)]},
         suppressed_peaks=None,
     )
@@ -47,10 +49,11 @@ def test_trace_without_size_map_uses_scan_indices():
     sample = Sample(
         "sample_a",
         "sample_a.fsa",
-        fsa_data={
-            "smap": np.array([]),
-            "channels": {"6-FAM": np.array([0.0, 2000.0, 0.0])},
-        },
+        trace=Trace(
+            name="sample_a",
+            smap=np.array([]),
+            channels={"6-FAM": np.array([0.0, 2000.0, 0.0])},
+        ),
     )
     for fig in (
         make_total_trace_figure(sample, [], GlobalConfig()),

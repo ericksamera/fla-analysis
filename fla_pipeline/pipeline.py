@@ -11,6 +11,7 @@ from fla_pipeline.core.peak_detector import detect_peaks
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
+from fla_pipeline.models.trace import Trace
 from fla_pipeline.review import carry_over_reviews
 
 
@@ -57,13 +58,13 @@ def call_marker(
 
 
 def analyze_trace(
-    fsa_data: dict[str, Any], config: GlobalConfig, markers: list[MarkerConfig]
+    trace: Trace, config: GlobalConfig, markers: list[MarkerConfig]
 ) -> PipelineResult:
     """Detect peaks and call every marker. Does not change its inputs."""
     if config.ploidy > 2:
         raise NotImplementedError("Only diploid mode is implemented.")
     peaks, max_liz_intensity, suppressed_peaks = detect_peaks(
-        fsa_data["smap"], fsa_data["channels"], config
+        trace.smap, trace.channels, config
     )
     genotypes = {
         marker.marker: call_marker(
@@ -74,19 +75,31 @@ def analyze_trace(
     return PipelineResult(peaks, suppressed_peaks, max_liz_intensity, genotypes)
 
 
+def _store_peaks(sample: Sample, result: PipelineResult) -> None:
+    sample.peaks = result.peaks
+    sample.suppressed_peaks = result.suppressed_peaks
+    sample.metadata["max_liz_intensity"] = result.max_liz_intensity
+
+
+def new_sample(sample_id: str, trace: Trace, config: GlobalConfig) -> Sample:
+    """Start a sample from its trace, with peaks found but nothing called yet."""
+    sample = Sample(sample_id, f"{sample_id}.fsa", trace=trace)
+    _store_peaks(sample, analyze_trace(trace, config, markers=[]))
+    sample.metadata["Sample Name"] = sample_id.split("_")[0]
+    return sample
+
+
 def process_sample(
     sample: Sample, config: GlobalConfig, markers: list[MarkerConfig]
 ) -> None:
     """Analyze a sample and store the results on it, keeping manual reviews."""
     # Reuse raw traces, but apply the current detection settings on every run.
     # A saved session may outlive the temporary file used during upload.
-    if not sample.fsa_data:
-        sample.fsa_data = load_fsa(sample.file_path)
-    result = analyze_trace(sample.fsa_data, config, markers)
+    if sample.trace is None:
+        sample.trace = load_fsa(sample.file_path)
+    result = analyze_trace(sample.trace, config, markers)
     carry_over_reviews(sample.marker_results, result.genotypes)
-    sample.peaks = result.peaks
-    sample.suppressed_peaks = result.suppressed_peaks
-    sample.metadata["max_liz_intensity"] = result.max_liz_intensity
+    _store_peaks(sample, result)
     sample.marker_results = result.genotypes
 
 
@@ -94,10 +107,10 @@ def run_pipeline(
     file_path: str, config: GlobalConfig, markers: list[MarkerConfig]
 ) -> dict[str, Any]:
     """Analyze a file and return JSON-ready results for the command line."""
-    fsa_data = load_fsa(file_path)
-    result = analyze_trace(fsa_data, config, markers)
+    trace = load_fsa(file_path)
+    result = analyze_trace(trace, config, markers)
     return {
-        "fsa_data": {"name": fsa_data["name"], "smap": fsa_data["smap"].tolist()},
+        "fsa_data": {"name": trace.name, "smap": trace.smap.tolist()},
         "detected_peaks": {
             channel: [p.to_dict() for p in peaks]
             for channel, peaks in result.peaks.items()

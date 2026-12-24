@@ -5,17 +5,9 @@ from pydantic import ValidationError
 
 from fla_pipeline.config import MARKER_LIST, MarkerConfig
 from fla_pipeline.config.checks import explain, marker_warnings
+from interface.session import forget_review_position, project, set_notices
 
 DYE_CHANNELS = ["6-FAM", "VIC", "NED", "PET"]
-
-
-def next_marker_name(markers: list[MarkerConfig]) -> str:
-    """Return the first default name not already used by another marker."""
-    used = {m.marker for m in markers}
-    number = len(markers) + 1
-    while f"Marker{number}" in used:
-        number += 1
-    return f"Marker{number}"
 
 
 @st.dialog("Delete marker?", width="small")
@@ -27,26 +19,17 @@ def delete_marker_dialog(marker_uid: str, name: str) -> None:
         icon=":material/delete:",
         width="stretch",
     ):
-        st.session_state.marker_list = [
-            m for m in st.session_state.marker_list if m.marker_uid != marker_uid
-        ]
+        project().remove_marker(marker_uid)
         st.rerun()
 
 
-def rename_results(old: str, new: str) -> None:
-    """Keep existing calls and reviews attached to a marker that was renamed."""
-    for sample in st.session_state.samples.values():
-        results = sample.marker_results or {}
-        if old in results and new not in results:
-            sample.marker_results = {
-                (new if name == old else name): result
-                for name, result in results.items()
-            }
-            sample.marker_results[new].marker = new
+def rename_marker(marker: MarkerConfig, name: str) -> None:
+    old = marker.marker
+    project().rename_marker(marker, name)
     item = st.session_state.get("review_item")
+    forget_review_position()
     if item and item[1] == old:
-        st.session_state["review_item"] = (item[0], new)
-    st.session_state.pop("review_undo", None)
+        st.session_state["review_item"] = (item[0], name)
 
 
 @st.dialog("Delete all markers?", width="small")
@@ -58,7 +41,7 @@ def clear_markers_dialog():
 
     with col_yes:
         if st.button("Yes", width="stretch"):
-            st.session_state.marker_list = []
+            project().markers = []
             st.rerun()
 
     with col_no:
@@ -76,8 +59,8 @@ def markers_upload_dialog():
     if marker_file:
         try:
             marker_data = json.loads(marker_file.read().decode("utf-8"))
-            st.session_state.marker_list = MARKER_LIST.validate_python(marker_data)
-            st.session_state["import_warnings"] = marker_warnings(marker_data)
+            project().markers = MARKER_LIST.validate_python(marker_data)
+            set_notices(marker_warnings(marker_data))
             st.success("Loaded marker config.")
             st.rerun()
         except ValidationError as e:
@@ -89,6 +72,7 @@ def markers_upload_dialog():
 
 def marker_config_ui() -> bool:
     """Render the marker editor. Returns False while any marker is invalid."""
+    markers = project().markers
     all_valid = True
     taken: set[str] = set()
     col_upload, col_download, col_filename = st.columns([1, 1, 4])
@@ -111,7 +95,7 @@ def marker_config_ui() -> bool:
     with col_download:
         st.download_button(
             label="",
-            data=json.dumps([m.model_dump() for m in st.session_state.marker_list]),
+            data=json.dumps([m.model_dump() for m in markers]),
             file_name=marker_config_filename,
             mime="application/json",
             width="stretch",
@@ -119,31 +103,28 @@ def marker_config_ui() -> bool:
             help="Save markers to a file",
             icon=(
                 ":material/file_download:"
-                if bool(st.session_state.marker_list)
+                if bool(markers)
                 else ":material/file_download_off:"
             ),
-            disabled=not bool(st.session_state.marker_list),
+            disabled=not bool(markers),
         )
 
     with st.container(
-        height=300 if st.session_state.marker_list else "content",
+        height=300 if markers else "content",
         border=False,
     ):
-        for marker in st.session_state.marker_list:
+        for marker in markers:
             uid = marker.marker_uid
             cols = st.columns([4, 4, 3, 4, 4, 2], vertical_alignment="bottom")
 
             name = cols[0].text_input(
                 "Marker", value=marker.marker, key=f"marker_{uid}"
             )
-            others = {
-                m.marker for m in st.session_state.marker_list if m.marker_uid != uid
-            }
+            others = {m.marker for m in markers if m.marker_uid != uid}
             # Results are stored by marker name, so a shared name would lose calls.
             name_valid = bool(name.strip()) and name not in others | taken
             if name_valid and name != marker.marker:
-                rename_results(marker.marker, name)
-                marker.marker = name
+                rename_marker(marker, name)
             elif not name_valid:
                 all_valid = False
             taken.add(marker.marker)
@@ -203,47 +184,22 @@ def marker_config_ui() -> bool:
                     f"Choose one of {', '.join(DYE_CHANNELS)}."
                 )
 
-    # Add/Delete controls
-    if st.session_state.marker_list:
-        col_add_marker, col_del_marker = st.columns([6, 1])
-        with col_add_marker:
-            if st.button(
-                "Add Marker",
-                icon=":material/add_circle_outline:",
-                width="stretch",
-            ):
-                st.session_state.marker_list.append(
-                    MarkerConfig(
-                        marker=next_marker_name(st.session_state.marker_list),
-                        channel="6-FAM",
-                        repeat_unit=3,
-                        bins=(180, 240),
-                        overrides={},
-                    )
-                )
-                st.rerun()
-        with col_del_marker:
-            if st.button(
-                "",
-                help="Delete all markers",
-                icon=":material/delete_sweep:",
-                width="stretch",
-                key="clear_markers",
-            ):
-                clear_markers_dialog()
+    if not markers:
+        columns = [st.container()]
     else:
-        if st.button(
-            "Add Marker", icon=":material/add_circle_outline:", width="stretch"
+        columns = st.columns([6, 1])
+        if columns[1].button(
+            "",
+            help="Delete all markers",
+            icon=":material/delete_sweep:",
+            width="stretch",
+            key="clear_markers",
         ):
-            st.session_state.marker_list.append(
-                MarkerConfig(
-                    marker="Marker1",
-                    channel="6-FAM",
-                    repeat_unit=3,
-                    bins=(180, 240),
-                    overrides={},
-                )
-            )
-            st.rerun()
+            clear_markers_dialog()
+    if columns[0].button(
+        "Add Marker", icon=":material/add_circle_outline:", width="stretch"
+    ):
+        project().add_marker()
+        st.rerun()
 
     return all_valid

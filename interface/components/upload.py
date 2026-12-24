@@ -1,20 +1,11 @@
-import os
-import tempfile
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
 from fla_pipeline.core.fsa_loader import load_fsa
-from fla_pipeline.core.peak_detector import detect_peaks
-from fla_pipeline.models.sample import Sample
-
-
-def save_temp_file(uploaded_file):
-    suffix = "." + uploaded_file.name.split(".")[-1]
-    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
-    temp_file.write(uploaded_file.getvalue())
-    temp_file.close()
-    return temp_file.name
+from fla_pipeline.pipeline import new_sample
+from interface.session import forget_review_position, project, set_notices
 
 
 @st.dialog("Delete all files (and associated samples)?", width="small")
@@ -30,7 +21,8 @@ def clear_files_dialog():
 
     with col_yes:
         if st.button("Yes", width="stretch"):
-            st.session_state.samples = {}
+            project().samples = {}
+            forget_review_position()
             st.rerun()
 
     with col_no:
@@ -47,39 +39,33 @@ def file_upload_dialog():
     )
 
     if uploaded:
-        updated = False
-        for f in uploaded:
-            filename_root = os.path.splitext(f.name)[0]
-            sample_id = filename_root
-            sample_name = filename_root.split("_")[0]
-
-            if sample_id not in st.session_state.samples:
-                temp_path = save_temp_file(f)
-                sample = Sample(sample_id=sample_id, file_path=temp_path)
-                try:
-                    sample.fsa_data = load_fsa(temp_path)
-                    peak_dict, max_liz, suppressed_peaks = detect_peaks(
-                        sample.fsa_data["smap"],
-                        sample.fsa_data["channels"],
-                        config=st.session_state.config,
-                    )
-                    sample.suppressed_peaks = suppressed_peaks
-                    sample.peaks = peak_dict
-                    sample.metadata["max_liz_intensity"] = max_liz
-                    sample.metadata["Sample Name"] = sample_name
-
-                    st.session_state.samples[sample_id] = sample
-                    updated = True
-                except Exception as e:
-                    st.error(f"Error processing {f.name}: {e}")
-
-        if updated:
-            st.success(f"Uploaded and parsed {len(uploaded)} new file(s).")
+        current = project()
+        added, unsized = 0, []
+        for file in uploaded:
+            sample_id = Path(file.name).stem
+            if sample_id in current.samples:
+                continue
+            try:
+                trace = load_fsa(file)
+                current.samples[sample_id] = new_sample(
+                    sample_id, trace, current.config
+                )
+            except Exception as e:
+                st.error(f"Error processing {file.name}: {e}")
+                continue
+            added += 1
+            if not trace.is_sized:
+                unsized.append(
+                    f"{file.name} has no fragment sizes, so nothing can be called "
+                    "from it. Run size calling on it first, then upload it again."
+                )
+        if added:
+            set_notices(unsized)
             st.rerun()
 
 
 def show_uploaded_files_table():
-    samples = st.session_state.samples
+    samples = project().samples
     if not samples:
         st.info("No files uploaded yet.")
         return
@@ -106,12 +92,13 @@ def show_uploaded_files_table():
         if not row["Delete?"]:
             kept[sample_id] = sample
     if len(kept) < len(samples):
-        st.session_state.samples = kept
+        project().samples = kept
+        forget_review_position()
         st.rerun()
 
 
 def upload_file_ui():
-    if st.session_state.samples:
+    if project().samples:
         col_upload, col_clear = st.columns([6, 1])
         with col_upload:
             if st.button("Upload Files", icon=":material/upload:", width="stretch"):

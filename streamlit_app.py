@@ -10,8 +10,8 @@ from interface.components.session_controls import (
 )
 from interface.session import (
     initialize_session_state,
-    normalize_session_state,
-    show_import_warnings,
+    project,
+    show_notices,
 )
 
 st.set_page_config(
@@ -24,7 +24,6 @@ st.set_page_config(
 
 def main() -> None:
     initialize_session_state()
-    normalize_session_state()
 
     with st.sidebar:
         st.caption("Session Options")
@@ -43,23 +42,22 @@ def main() -> None:
             f"interface/pages/{name}.py", title=title, icon=f":material/{icon}:"
         )
 
-    samples = st.session_state.samples
     pages = [
         page("home", "Home", "info"),
         page("setup", "Experiment Setup", "file_present"),
     ]
     results_page = None
-    if samples:
+    if project().samples:
         pages.append(page("metadata", "Sample Metadata Editor", "view_list"))
         pages.append(page("peak_viewer", "Peak Viewer", "insights"))
-    if any(sample.marker_results for sample in samples.values()):
+    if project().called_samples:
         results_page = page("review", "Results & Review", "fact_check")
         pages += [results_page, page("analysis", "Analysis", "analytics")]
 
     current_page = st.navigation({"Analysis Tools": pages})
     if st.session_state.pop("open_results", False) and results_page is not None:
         st.switch_page(results_page)
-    show_import_warnings()
+    show_notices()
     current_page.run()
 
     st.divider()

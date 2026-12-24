@@ -23,23 +23,24 @@ Sizes are read from the file, so `.fsa` files must already be sized.
 
 `fla_pipeline/` does the analysis and never imports Streamlit. `interface/` is the app.
 
-| To change...                                      | Look in                        |
-| ------------------------------------------------- | ------------------------------ |
-| Settings, their defaults and allowed ranges       | `fla_pipeline/config/`         |
-| File loading, peak detection, binning, saturation | `fla_pipeline/core/`           |
-| How peaks become a genotype, and its confidence   | `fla_pipeline/calling/`        |
-| The order of the steps                            | `fla_pipeline/pipeline.py`     |
-| Manual review rules and history                   | `fla_pipeline/review.py`       |
-| Distances, HWE, FST                               | `fla_pipeline/analysis/`       |
-| Tables and export formats                         | `fla_pipeline/export/`         |
-| The saved project format                          | `fla_pipeline/project_file.py` |
-| A screen                                          | `interface/pages/`             |
-| Parts of a screen                                 | `interface/components/`        |
-| Plots                                             | `interface/plotting/`          |
-| What the app remembers between clicks             | `interface/session.py`         |
+| To change...                                      | Look in                    |
+| ------------------------------------------------- | -------------------------- |
+| Settings, their defaults and allowed ranges       | `fla_pipeline/config/`     |
+| File loading, peak detection, binning, saturation | `fla_pipeline/core/`       |
+| How peaks become a genotype, and its confidence   | `fla_pipeline/calling/`    |
+| The order of the steps                            | `fla_pipeline/pipeline.py` |
+| Manual review rules and history                   | `fla_pipeline/review.py`   |
+| Distances, HWE, FST                               | `fla_pipeline/analysis/`   |
+| Tables and export formats                         | `fla_pipeline/export/`     |
+| A project: calling, renaming, saving, loading     | `fla_pipeline/project.py`  |
+| A screen                                          | `interface/pages/`         |
+| Parts of a screen                                 | `interface/components/`    |
+| Plots                                             | `interface/plotting/`      |
+| What the app remembers between clicks             | `interface/session.py`     |
 
 To add a calling strategy, subclass `BaseDiploidCaller` in `calling/callers.py`. To add
-an export format, subclass `ExporterBase` and register it in `export/__init__.py`.
+an export format, subclass `ExporterBase` and list it in `export/__init__.py`. Statistics and exports take
+a list of `Call` objects from `Project.calls()`, never text such as `98/100`.
 
 ## Before committing
 

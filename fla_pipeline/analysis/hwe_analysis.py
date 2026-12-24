@@ -1,69 +1,46 @@
 import math
-from collections import Counter
+from collections import Counter, defaultdict
+from dataclasses import dataclass
 
-import pandas as pd
+from fla_pipeline.models.call import Call
 
 
-def compute_hwe_stats(genotype_df: pd.DataFrame, marker_configs: dict) -> list[dict]:
-    """
-    Computes per-marker allele frequencies and HWE test results.
-    Returns a list of dictionaries with marker, frequencies, and p-value (if available).
-    """
-    results = []
+@dataclass(frozen=True)
+class HweResult:
+    marker: str
+    allele_frequencies: dict[int, float]  # most common first
+    p_value: float | None = None
+    message: str = ""  # why there is no p-value
 
-    for marker in sorted(marker_configs.keys()):
-        sub_df = genotype_df[genotype_df["Marker"] == marker]
+
+def compute_hwe_stats(calls: list[Call]) -> list[HweResult]:
+    """Allele frequencies per marker, with a Hardy-Weinberg test where possible."""
+    genotypes: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for call in calls:
         # Failed calls and haploid genotypes cannot contribute to the test.
-        pairs = [str(g).split("/") for g in sub_df["Genotype"]]
-        genotypes = [tuple(sorted(pair)) for pair in pairs if len(pair) == 2]
-        alleles = [allele for pair in genotypes for allele in pair]
+        if len(call.alleles) == 2:
+            first, second = sorted(call.alleles)
+            genotypes[call.marker].append((first, second))
+    return [_test_marker(marker, found) for marker, found in sorted(genotypes.items())]
 
-        if not alleles:
-            continue
 
-        allele_counts = Counter(alleles)
-        total_alleles = sum(allele_counts.values())
-        freqs = {
-            allele: count / total_alleles for allele, count in allele_counts.items()
-        }
-        sorted_alleles = sorted(freqs.items(), key=lambda x: -x[1])
+def _test_marker(marker: str, genotypes: list[tuple[int, int]]) -> HweResult:
+    counts = Counter(allele for pair in genotypes for allele in pair)
+    frequencies = {a: n / counts.total() for a, n in counts.most_common()}
+    if len(frequencies) != 2:
+        message = "HWE test only available for biallelic markers."
+        return HweResult(marker, frequencies, message=message)
 
-        entry = {
-            "marker": marker,
-            "allele_frequencies": {a: round(f, 4) for a, f in sorted_alleles},
-            "p_value": None,
-            "hwe_tested": False,
-            "hwe_message": "",
-        }
+    a, b = sorted(frequencies)
+    p, q = frequencies[a], frequencies[b]
+    expected = {(a, a): p**2, (a, b): 2 * p * q, (b, b): q**2}
+    expected = {pair: share * len(genotypes) for pair, share in expected.items()}
+    if min(expected.values()) < 1:
+        message = "HWE test skipped (expected counts too low)."
+        return HweResult(marker, frequencies, message=message)
 
-        if len(allele_counts) == 2:
-            alleles_sorted = sorted(allele_counts)
-            p = freqs[alleles_sorted[0]]
-            q = freqs[alleles_sorted[1]]
-            expected = {
-                (alleles_sorted[0], alleles_sorted[0]): p**2 * len(genotypes),
-                (alleles_sorted[1], alleles_sorted[1]): q**2 * len(genotypes),
-                (alleles_sorted[0], alleles_sorted[1]): 2 * p * q * len(genotypes),
-            }
-
-            observed = Counter(genotypes)
-            observed_counts = [observed.get(g, 0) for g in expected]
-            expected_counts = list(expected.values())
-
-            if all(e >= 1 for e in expected_counts):
-                # One allele frequency is estimated from the data, leaving 1 df.
-                statistic = sum(
-                    (observed - expected) ** 2 / expected
-                    for observed, expected in zip(observed_counts, expected_counts)
-                )
-                pval = math.erfc(math.sqrt(statistic / 2))
-                entry["p_value"] = round(pval, 4)
-                entry["hwe_tested"] = True
-            else:
-                entry["hwe_message"] = "HWE test skipped (expected counts too low)."
-        else:
-            entry["hwe_message"] = "HWE test only available for biallelic markers."
-
-        results.append(entry)
-
-    return results
+    observed = Counter(genotypes)
+    statistic = sum((observed[g] - n) ** 2 / n for g, n in expected.items())
+    # Chi-square tail with 1 df: one allele frequency is estimated from the data.
+    p_value = math.erfc(math.sqrt(statistic / 2))
+    return HweResult(marker, frequencies, p_value=p_value)

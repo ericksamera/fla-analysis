@@ -7,6 +7,7 @@ import streamlit as st
 
 from fla_pipeline import review
 from fla_pipeline.models.genotype import GenotypeResult
+from interface.session import project
 
 Item = tuple[str, str]  # (sample_id, marker name)
 
@@ -27,12 +28,8 @@ def complete_genotype(sizes: list[int], ploidy: int) -> list[int]:
     return sorted(sizes)
 
 
-def genotype_text(alleles: list[int]) -> str:
-    return "/".join(map(str, alleles)) or "no call"
-
-
 def result_for(item: Item) -> GenotypeResult | None:
-    sample = st.session_state.samples.get(item[0])
+    sample = project().samples.get(item[0])
     return (sample.marker_results or {}).get(item[1]) if sample else None
 
 

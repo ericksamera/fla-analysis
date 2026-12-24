@@ -6,13 +6,13 @@ import streamlit as st
 from fla_pipeline import review
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
-from fla_pipeline.export.tables import build_review_export_df
+from fla_pipeline.export.tables import review_table
+from fla_pipeline.models.call import genotype_text
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
 from interface.components.review_actions import (
     Item,
     complete_genotype,
-    genotype_text,
     go_to,
     open_cell,
     parse_alleles,
@@ -22,7 +22,7 @@ from interface.components.review_actions import (
     undo_last,
 )
 from interface.plotting.channel_traces import make_review_figure
-from interface.session import run_signature
+from interface.session import project
 
 # Symbols as well as colors, so status never depends on color alone.
 STATUS_STYLE = {
@@ -74,7 +74,7 @@ def results_grid(
                 symbol = "▶ "
                 css += "; font-weight: bold"
             alleles = (samples[sid].marker_results or {})[marker].alleles
-            row[marker] = symbol + ("/".join(map(str, alleles)) or "—")
+            row[marker] = symbol + genotype_text(alleles, "—")
             style[marker] = css
         rows.append(row)
         styles.append(style)
@@ -100,8 +100,8 @@ def review_panel(
     config: GlobalConfig,
     threshold: float,
 ) -> None:
-    sample = st.session_state.samples[item[0]]
-    result = sample.marker_results[item[1]]
+    sample = project().samples[item[0]]
+    result = (sample.marker_results or {})[item[1]]
     ploidy = 1 if config.ploidy == 1 else 2
 
     if item in items:
@@ -131,13 +131,13 @@ def review_panel(
     picks_key, note_key = f"picks_{suffix}", f"note_{suffix}"
 
     candidates: dict[int, Peak] = {}
-    if sample.fsa_data is not None:
+    if sample.trace is not None:
         candidates = review.candidate_peaks(sample, marker, config)
     current = list(dict.fromkeys(result.alleles))
     st.session_state.setdefault(picks_key, current)
     picks = list(st.session_state[picks_key] or [])
 
-    if sample.fsa_data is None:
+    if sample.trace is None:
         st.info("This sample has no trace data.")
     else:
         plot_key = f"plot_{suffix}_{st.session_state.get('plot_nonce', 0)}"
@@ -186,7 +186,7 @@ def review_panel(
 
     with st.container(horizontal=True):
         st.button(
-            f"Accept {genotype_text(result.alleles)}" if result.alleles else "Accept",
+            (f"Accept {genotype_text(result.alleles)}" if result.alleles else "Accept"),
             key="review_accept",
             shortcut="A",
             type="secondary" if changed else "primary",
@@ -270,29 +270,24 @@ def review_panel(
 
 def run() -> None:
     state = st.session_state
-    samples = {k: s for k, s in state.samples.items() if s.marker_results}
-    marker_configs = {m.marker: m for m in state.marker_list}
-    config = state.config or GlobalConfig()
+    current_project = project()
+    samples = current_project.called_samples
+    marker_configs = {m.marker: m for m in current_project.markers}
+    config = current_project.config
+    calls = current_project.calls()
 
     st.title("Results & Review")
-    items = [
-        (sid, name)
-        for sid, sample in samples.items()
-        for name in marker_configs
-        if name in sample.marker_results
-    ]
-    if not items:
+    if not calls:
         st.info("No results yet. Run genotype calling in Experiment Setup first.")
         return
 
-    uncalled = len(state.samples) - len(samples)
+    uncalled = len(current_project.samples) - len(samples)
     if uncalled:
         st.warning(
             f"{uncalled} sample{'s have' if uncalled > 1 else ' has'} not been called "
             "yet. Run genotype calling again to include them."
         )
-    signature = state.get("run_signature")
-    if signature and signature != run_signature(config, state.marker_list):
+    if current_project.calls_are_outdated:
         st.warning(
             "Markers or settings have changed since these calls were made. Run "
             "genotype calling again to update them. Your reviews will be kept."
@@ -316,9 +311,9 @@ def run() -> None:
         )
     threshold = state["review_threshold"]
 
-    results = {(sid, m): samples[sid].marker_results[m] for sid, m in items}
+    results = {(c.sample_id, c.marker): c.result for c in calls}
     statuses = {i: review.call_status(r, threshold) for i, r in results.items()}
-    queue = [i for i in items if statuses[i] in (review.CHECK, review.FAILED)]
+    queue = [i for i in results if statuses[i] in (review.CHECK, review.FAILED)]
     if order == "Marker by marker":
         names = list(marker_configs)
         queue.sort(key=lambda i: names.index(i[1]))
@@ -337,7 +332,7 @@ def run() -> None:
         results_grid(samples, list(marker_configs), statuses, current)
         st.download_button(
             "Download results (CSV)",
-            data=build_review_export_df(samples, threshold).to_csv(index=False),
+            data=review_table(calls, threshold).to_csv(index=False),
             file_name="fla_results.csv",
             mime="text/csv",
             icon=":material/download:",

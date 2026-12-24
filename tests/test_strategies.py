@@ -7,6 +7,7 @@ from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
+from fla_pipeline.models.trace import Trace
 from fla_pipeline.pipeline import process_sample
 
 
@@ -75,11 +76,11 @@ def test_evaluator_candidate_pairs_do_not_share_qc_penalties() -> None:
 
 def test_pipeline_reuses_trace_data_with_empty_peaks() -> None:
     sample = Sample(sample_id="S", file_path="no-longer-present.fsa")
-    sample.fsa_data = {
-        "name": "S",
-        "smap": np.array([], dtype=float),
-        "channels": {},
-    }
+    sample.trace = Trace(
+        name="S",
+        smap=np.array([], dtype=float),
+        channels={},
+    )
     sample.peaks = {}
     marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(100, 120))
 
@@ -96,11 +97,11 @@ def test_pipeline_redetects_cached_traces_when_threshold_changes() -> None:
     sample = Sample(
         sample_id="S",
         file_path="no-longer-present.fsa",
-        fsa_data={
-            "name": "S",
-            "smap": np.arange(15, dtype=float),
-            "channels": {"VIC": trace},
-        },
+        trace=Trace(
+            name="S",
+            smap=np.arange(15, dtype=float),
+            channels={"VIC": trace},
+        ),
         peaks=None,
     )
     marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(6, 12))

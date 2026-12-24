@@ -1,15 +1,11 @@
 from abc import ABC, abstractmethod
 
-import pandas as pd
+from fla_pipeline.models.call import Call
 
 
 class ExporterBase(ABC):
-    @abstractmethod
-    def export(self, df: pd.DataFrame) -> str:
-        """Export to string format (CSV, TXT, etc.)"""
-        pass
+    filename: str
 
     @abstractmethod
-    def filename(self) -> str:
-        """Default filename for download"""
-        pass
+    def export(self, calls: list[Call]) -> str:
+        """Return the contents of the file."""

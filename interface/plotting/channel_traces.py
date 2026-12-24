@@ -45,11 +45,11 @@ def _add_marker_region(
 def make_total_trace_figure(
     sample: Sample, marker_list: list[MarkerConfig], config: GlobalConfig
 ) -> go.Figure:
-    fsa_data = sample.fsa_data
-    if fsa_data is None:
+    data = sample.trace
+    if data is None:
         raise ValueError(f"Sample '{sample.sample_id}' has no FSA trace data.")
-    smap = fsa_data["smap"]
-    channels = fsa_data["channels"]
+    smap = data.smap
+    channels = data.channels
     peaks = sample.peaks or {}
 
     fig = go.Figure()
@@ -107,13 +107,13 @@ def make_total_trace_figure(
 def make_per_channel_figure(
     ch: str, sample: Sample, marker_list: list[MarkerConfig], config: GlobalConfig
 ) -> go.Figure:
-    fsa_data = sample.fsa_data
-    if fsa_data is None:
+    data = sample.trace
+    if data is None:
         raise ValueError(f"Sample '{sample.sample_id}' has no FSA trace data.")
-    smap = fsa_data["smap"]
-    if ch not in fsa_data["channels"]:
+    smap = data.smap
+    if ch not in data.channels:
         raise ValueError(f"Sample '{sample.sample_id}' has no channel '{ch}'.")
-    trace = fsa_data["channels"][ch]
+    trace = data.channels[ch]
     peaks = (sample.peaks or {}).get(ch, [])
     min_height = config.min_peak_height
     suppressed = (sample.suppressed_peaks or {}).get(ch, [])
@@ -264,11 +264,11 @@ def make_review_figure(
     picks: list[int],
 ) -> go.Figure:
     """One marker in one sample. Peaks carry their allele size as customdata."""
-    fsa_data = sample.fsa_data
-    if fsa_data is None:
+    data = sample.trace
+    if data is None:
         raise ValueError(f"Sample '{sample.sample_id}' has no FSA trace data.")
-    smap = fsa_data["smap"]
-    trace = fsa_data["channels"].get(marker.channel, np.array([]))
+    smap = data.smap
+    trace = data.channels.get(marker.channel, np.array([]))
     settings = marker.merged_with_global(config)
     repeat = marker.repeat_unit or 1
     pad = repeat * (settings["bin_extend"] + settings["bin_tolerance"])

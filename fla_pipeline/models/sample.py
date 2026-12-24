@@ -2,18 +2,9 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-import numpy as np
-
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak
-
-
-def _to_json_list(values: np.ndarray) -> list:
-    """Whole numbers (raw intensities) are written as ints to keep files small."""
-    whole = values.astype(np.int64) if np.isfinite(values).all() else None
-    if whole is not None and np.array_equal(whole, values):
-        return whole.tolist()
-    return values.tolist()
+from fla_pipeline.models.trace import Trace
 
 
 @dataclass
@@ -21,7 +12,7 @@ class Sample:
     sample_id: str
     file_path: str
     sample_uid: str = field(default_factory=lambda: str(uuid4()))
-    fsa_data: dict[str, Any] | None = None
+    trace: Trace | None = None
     peaks: dict[str, list[Peak]] | None = None
     suppressed_peaks: dict[str, list[tuple[float, float]]] | None = field(
         default_factory=dict
@@ -35,18 +26,7 @@ class Sample:
             "file_path": self.file_path,
             "sample_uid": self.sample_uid,
             "metadata": self.metadata,
-            "fsa_data": (
-                {
-                    "name": self.fsa_data.get("name"),
-                    "smap": self.fsa_data["smap"].tolist(),
-                    "channels": {
-                        k: _to_json_list(v)
-                        for k, v in self.fsa_data["channels"].items()
-                    },
-                }
-                if self.fsa_data
-                else None
-            ),
+            "fsa_data": self.trace.to_dict() if self.trace else None,
             "peaks": (
                 {k: [p.to_dict() for p in v] for k, v in self.peaks.items()}
                 if self.peaks is not None
@@ -85,15 +65,8 @@ class Sample:
             },
         )
 
-        if "fsa_data" in data and data["fsa_data"]:
-            sample.fsa_data = {
-                "name": data["fsa_data"].get("name", sample.sample_id),
-                "smap": np.array(data["fsa_data"]["smap"], dtype=float),
-                "channels": {
-                    k: np.array(v, dtype=float)
-                    for k, v in data["fsa_data"]["channels"].items()
-                },
-            }
+        if data.get("fsa_data"):
+            sample.trace = Trace.from_dict(data["fsa_data"], sample.sample_id)
 
         if data.get("peaks") is not None:
             sample.peaks = {

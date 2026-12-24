@@ -4,11 +4,12 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from fla_pipeline.config import DistanceConfig, GlobalConfig, MarkerConfig
+from fla_pipeline.config import DistanceConfig, MarkerConfig
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
-from fla_pipeline.project_file import SessionConfig, session_json
+from fla_pipeline.models.trace import Trace
+from fla_pipeline.project import Project
 
 
 def test_legacy_numeric_alleles_are_normalized_without_truncation() -> None:
@@ -34,11 +35,11 @@ def test_sample_round_trip_restores_arrays_models_and_suppressed_tuples() -> Non
     sample = Sample(
         sample_id="sample",
         file_path="sample.fsa",
-        fsa_data={
-            "name": "sample",
-            "smap": np.array([100.0, 101.0]),
-            "channels": {"6-FAM": np.array([2000.0, 0.0])},
-        },
+        trace=Trace(
+            name="sample",
+            smap=np.array([100.0, 101.0]),
+            channels={"6-FAM": np.array([2000.0, 0.0])},
+        ),
         peaks={"6-FAM": [Peak(100.0, 2000.0, width=0.5)]},
         suppressed_peaks={"VIC": [(100.0, 200.0)]},
         marker_results={"M1": GenotypeResult("M1", [100, 100])},
@@ -48,12 +49,12 @@ def test_sample_round_trip_restores_arrays_models_and_suppressed_tuples() -> Non
     assert restored.peaks == sample.peaks
     assert restored.marker_results == sample.marker_results
     assert restored.suppressed_peaks == sample.suppressed_peaks
-    assert restored.fsa_data is not None
-    assert sample.fsa_data is not None
-    np.testing.assert_array_equal(restored.fsa_data["smap"], sample.fsa_data["smap"])
+    assert restored.trace is not None
+    assert sample.trace is not None
+    np.testing.assert_array_equal(restored.trace.smap, sample.trace.smap)
     np.testing.assert_array_equal(
-        restored.fsa_data["channels"]["6-FAM"],
-        sample.fsa_data["channels"]["6-FAM"],
+        restored.trace.channels["6-FAM"],
+        sample.trace.channels["6-FAM"],
     )
 
 
@@ -80,10 +81,8 @@ def test_null_optional_sample_containers_can_be_loaded() -> None:
 
 def test_distance_settings_survive_a_project_round_trip() -> None:
     distance = DistanceConfig(metric="bruvo", debug_mode=True, min_confidence=0.6)
-    project = SessionConfig.model_validate_json(
-        session_json([], [], GlobalConfig(), distance)
-    )
-    assert project.distance_config == distance
+    saved = Project(distance_config=distance).to_json()
+    assert Project.from_dict(json.loads(saved)).distance_config == distance
 
 
 def test_legacy_distance_settings_remain_loadable() -> None:

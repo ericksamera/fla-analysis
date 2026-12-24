@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any, get_args
 
+import numpy as np
 import pytest
 from helpers import make_marker, open_page, traced_sample
 from pydantic import ValidationError
@@ -13,7 +14,8 @@ from fla_pipeline import cli
 from fla_pipeline.calling.callers import DIPLOID_STRATEGY_REGISTRY
 from fla_pipeline.config import MARKER_LIST, GlobalConfig
 from fla_pipeline.config.checks import explain, marker_warnings, project_warnings
-from fla_pipeline.project_file import session_json
+from fla_pipeline.models.trace import Trace
+from fla_pipeline.project import Project
 
 MARKER = {"marker": "A", "channel": "VIC", "repeat_unit": 2, "bins": [90, 120]}
 
@@ -75,13 +77,13 @@ def test_unknown_names_are_reported_but_retired_ones_are_not() -> None:
         "marker_list": [MARKER],
     }
     assert project_warnings(old_project) == []
-    saved = session_json([], [make_marker()], GlobalConfig(), None)
+    saved = Project(markers=[make_marker()]).to_json()
     assert project_warnings(json.loads(saved)) == []
 
 
-def test_import_warnings_stay_until_dismissed() -> None:
+def test_notices_stay_until_dismissed() -> None:
     app = open_page("setup", [make_marker()])
-    app.session_state["import_warnings"] = ["Marker A: problem"]
+    app.session_state["notices"] = ["Marker A: problem"]
     app.run()
     app.run()
     assert "Marker A: problem" in app.warning[0].value
@@ -101,10 +103,24 @@ def test_command_line_writes_results(
     fsa, markers, output = (tmp_path / n for n in ("s.fsa", "m.json", "out.json"))
     fsa.touch()
     markers.write_text(json.dumps([MARKER]))
-    data = traced_sample("s", {100: 9_000}).fsa_data
+    data = traced_sample("s", {100: 9_000}).trace
     monkeypatch.setattr("fla_pipeline.pipeline.load_fsa", lambda path: data)
     run_cli(monkeypatch, fsa, "--markers", markers, "--output", output)
     assert json.loads(output.read_text())["marker_results"]["A"]["alleles"] == [100] * 2
+
+
+def test_command_line_warns_about_files_without_sizes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    fsa, markers = tmp_path / "s.fsa", tmp_path / "m.json"
+    fsa.touch()
+    markers.write_text(json.dumps([MARKER]))
+    unsized = Trace("s", np.array([]), {"VIC": np.zeros(10)})
+    monkeypatch.setattr("fla_pipeline.pipeline.load_fsa", lambda path: unsized)
+    run_cli(monkeypatch, fsa, "--markers", markers)
+    printed = capsys.readouterr()
+    assert "no fragment sizes" in printed.err
+    assert json.loads(printed.out)["marker_results"]["A"]["alleles"] == []
 
 
 @pytest.mark.parametrize(

@@ -7,7 +7,10 @@ import numpy as np
 from streamlit.testing.v1 import AppTest
 
 from fla_pipeline.config import GlobalConfig, MarkerConfig
+from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.sample import Sample
+from fla_pipeline.models.trace import Trace
+from fla_pipeline.project import Project
 
 APP = str(Path(__file__).resolve().parents[1] / "streamlit_app.py")
 
@@ -24,14 +27,15 @@ def make_marker(name: str = "A", **kwargs: Any) -> MarkerConfig:
 
 def open_page(
     page: str,
-    markers: list[MarkerConfig],
+    markers: list[MarkerConfig] | None = None,
     config: GlobalConfig | None = None,
     samples: dict[str, Sample] | None = None,
+    project: Project | None = None,
 ) -> AppTest:
     app = AppTest.from_file(APP, default_timeout=60)
-    app.session_state["marker_list"] = markers
-    app.session_state["config"] = config or GlobalConfig()
-    app.session_state["samples"] = samples or {}
+    app.session_state["project"] = project or Project(
+        samples=samples or {}, markers=markers or [], config=config or GlobalConfig()
+    )
     app.run()
     app.switch_page(f"interface/pages/{page}.py").run()
     assert not app.exception
@@ -44,9 +48,17 @@ def traced_sample(name: str, peaks: dict[int, int]) -> Sample:
     trace = np.zeros_like(sizes)
     for size, height in peaks.items():
         trace += height * np.exp(-((sizes - size) ** 2) / 0.18)
-    fsa = {"name": name, "smap": sizes, "channels": {"VIC": trace}}
-    return Sample(name, f"{name}.fsa", fsa_data=fsa)
+    return Sample(name, f"{name}.fsa", trace=Trace(name, sizes, {"VIC": trace}))
+
+
+def project_in(app: AppTest) -> Project:
+    return app.session_state["project"]
 
 
 def button(app: AppTest, label: str) -> Any:
     return next(b for b in app.button if b.label == label)
+
+
+def results_of(sample: Sample) -> dict[str, GenotypeResult]:
+    assert sample.marker_results is not None
+    return sample.marker_results

@@ -2,15 +2,15 @@ import json
 from typing import Any
 
 import pytest
-from helpers import button, open_page, traced_sample
+from helpers import button, open_page, project_in, results_of, traced_sample
 from streamlit.testing.v1 import AppTest
 
 from fla_pipeline import review
-from fla_pipeline.config import GlobalConfig, MarkerConfig
-from fla_pipeline.export.tables import build_review_export_df
+from fla_pipeline.config import MarkerConfig
+from fla_pipeline.export.tables import review_table
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.sample import Sample
-from fla_pipeline.project_file import session_json
+from fla_pipeline.project import Project
 
 
 def call(alleles: list[int], confidence: float = 0.5) -> GenotypeResult:
@@ -104,7 +104,7 @@ def app() -> AppTest:
 
 
 def outcome(app: AppTest, name: str) -> GenotypeResult:
-    return app.session_state["samples"][name].marker_results["A"]
+    return results_of(project_in(app).samples[name])["A"]
 
 
 def metrics(app: AppTest) -> dict[str, Any]:
@@ -165,9 +165,9 @@ def test_bad_typed_sizes_cannot_be_saved(app: AppTest) -> None:
 def test_renaming_a_marker_keeps_its_reviews(app: AppTest) -> None:
     app.button(key="review_no_call").click().run()
     app.switch_page("interface/pages/setup.py").run()
-    uid = app.session_state["marker_list"][0].marker_uid
+    uid = project_in(app).markers[0].marker_uid
     app.text_input(key=f"marker_{uid}").set_value("B").run()
-    results = app.session_state["samples"]["empty"].marker_results
+    results = results_of(project_in(app).samples["empty"])
     assert list(results) == ["B"]
     assert results["B"].review is not None
 
@@ -181,18 +181,19 @@ def test_duplicate_marker_names_block_the_run() -> None:
     page.text_input(key=f"marker_{markers[1].marker_uid}").set_value("A").run()
     assert "its own name" in page.error[0].value
     assert button(page, "Run Genotype Calling").disabled
-    assert [m.marker for m in page.session_state["marker_list"]] == ["A", "B"]
+    assert [m.marker for m in project_in(page).markers] == ["A", "B"]
 
 
 def test_exports_include_reviews() -> None:
     sample = Sample("s", "s.fsa", marker_results={"A": call([98, 100])})
     assert sample.marker_results is not None
     review.record_review(sample.marker_results["A"], [100, 100], "Ana", "stutter")
+    marker = MarkerConfig(marker="A", channel="VIC", repeat_unit=2, bins=(90, 120))
+    project = Project({"s": sample}, [marker])
 
-    row = build_review_export_df({"s": sample}).iloc[0]
+    row = review_table(project.calls()).iloc[0]
     assert (row["Genotype"], row["Automatic Genotype"]) == ("100/100", "98/100")
     assert (row["Status"], row["Reviewer"]) == ("Edited", "Ana")
 
-    saved = json.loads(session_json([sample], [], GlobalConfig(), None))
-    restored = Sample.from_dict(saved["samples"][0])
+    restored = Project.from_dict(json.loads(project.to_json())).samples["s"]
     assert restored.marker_results == sample.marker_results

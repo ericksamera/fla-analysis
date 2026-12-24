@@ -1,43 +1,43 @@
 import pandas as pd
 import streamlit as st
 
-from fla_pipeline.analysis.distance import DistanceCalculator
+from fla_pipeline.analysis.distance import (
+    DistanceResult,
+    compute_distances,
+    perform_pcoa,
+)
 from fla_pipeline.analysis.fst_analysis import calculate_fst_per_marker
 from fla_pipeline.analysis.hwe_analysis import compute_hwe_stats
 from fla_pipeline.config import DistanceConfig
-from fla_pipeline.export import get_exporter
-from fla_pipeline.export.tables import build_genotype_results_df
+from fla_pipeline.export import EXPORTERS
+from fla_pipeline.models.call import Call
+from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.review import DEFAULT_REVIEW_THRESHOLD, needs_review
 from interface.plotting.population_plots import plot_pcoa
+from interface.session import project
 
 
-def export_section(samples, genotype_df):
-    format_option = st.selectbox("Choose export format", options=["GenAlEx"])
-    metadata_by_uid = {
-        sample.sample_uid: {
-            "Sample Name": sample.name,
-            "Population": sample.population,
-        }
-        for sample in samples.values()
-    }
-    exporter = get_exporter(format_option, metadata=metadata_by_uid)
-    csv_data = exporter.export(genotype_df)
+def export_section(calls: list[Call]) -> None:
+    name = st.selectbox("Choose export format", options=list(EXPORTERS))
+    exporter = EXPORTERS[name]
     st.download_button(
-        "Download Export", data=csv_data, file_name=exporter.filename(), mime="text/csv"
+        "Download Export",
+        data=exporter.export(calls),
+        file_name=exporter.filename,
+        mime="text/csv",
     )
 
 
-def fst_section(genotype_df):
-    fst_df = calculate_fst_per_marker(genotype_df)
-    with st.expander("FST stuff"):
-        st.subheader("FST Per Marker")
+def fst_section(calls: list[Call]) -> None:
+    fst_df = calculate_fst_per_marker(calls)
+    with st.expander("FST per marker"):
         st.dataframe(fst_df, width="stretch")
         st.markdown("**Top divergent markers:**")
         st.write(fst_df[fst_df["FST"] > 0.15])
 
 
 def distance_settings() -> DistanceConfig | None:
-    saved_config = st.session_state.get("distance_config") or DistanceConfig()
+    saved_config = project().distance_config
     metrics = ["bruvo", "nei"]
     metric_index = (
         metrics.index(saved_config.metric) if saved_config.metric in metrics else None
@@ -71,49 +71,46 @@ def distance_settings() -> DistanceConfig | None:
     )
 
 
-def hwe_section(genotype_df, marker_configs):
+def hwe_section(calls: list[Call]) -> None:
     st.subheader("Hardy-Weinberg Equilibrium & Allele Summary")
     with st.expander("Per-marker allele frequencies and HWE test", expanded=False):
-        for result in compute_hwe_stats(genotype_df, marker_configs):
-            st.markdown(f"**{result['marker']}**")
+        for result in compute_hwe_stats(calls):
+            st.markdown(f"**{result.marker}**")
             st.write(
                 "Allele frequencies:",
-                {a: f"{f:.2f}" for a, f in result["allele_frequencies"].items()},
+                {str(a): f"{f:.2f}" for a, f in result.allele_frequencies.items()},
             )
+            if result.p_value is None:
+                st.write(result.message)
+            else:
+                st.write(f"Hardy-Weinberg p-value: `{round(result.p_value, 4)}`")
 
-            if result["hwe_tested"]:
-                st.write(f"Hardy-Weinberg p-value: `{result['p_value']}`")
-            elif result["hwe_message"]:
-                st.write(result["hwe_message"])
 
-
-def update_distances(calculator: DistanceCalculator, config: DistanceConfig) -> None:
+def current_distances(calls: list[Call]) -> DistanceResult:
     """Recalculate only when something the distances depend on has changed."""
+    markers = {m.marker: m for m in project().markers}
+    config = project().distance_config
+    genotypes: dict[str, dict[str, GenotypeResult]] = {}
+    for call in calls:
+        genotypes.setdefault(call.sample_id, {})[call.marker] = call.result
+
     signature = repr(
         (
-            config.model_dump(),
-            sorted((n, m.repeat_unit) for n, m in calculator.marker_configs.items()),
-            [
-                (sid, sorted((m, r.alleles, r.confidence) for m, r in results.items()))
-                for sid, results in calculator.genotypes.items()
-            ],
+            config,
+            sorted((name, m.repeat_unit) for name, m in markers.items()),
+            [(c.sample_id, c.marker, c.alleles, c.result.confidence) for c in calls],
         )
     )
-    state = st.session_state
-    if state.get("distance_signature") != signature:
-        state["distance_matrix"] = calculator.compute_matrix(config)
-        state["distance_debug_log"] = calculator.get_debug_log()
-        state["included_markers"] = calculator.get_included_markers()
-        state["distance_signature"] = signature
+    saved = st.session_state.get("distances")
+    if saved is None or saved[0] != signature:
+        saved = (signature, compute_distances(genotypes, markers, config))
+        st.session_state["distances"] = saved
+    return saved[1]
 
 
-def review_notice(samples) -> None:
+def review_notice(calls: list[Call]) -> None:
     threshold = st.session_state.get("review_threshold", DEFAULT_REVIEW_THRESHOLD)
-    to_review = sum(
-        needs_review(result, threshold)
-        for sample in samples.values()
-        for result in sample.marker_results.values()
-    )
+    to_review = sum(needs_review(call.result, threshold) for call in calls)
     if to_review:
         st.info(
             f"{to_review} call{'s' if to_review > 1 else ''} still need review and "
@@ -121,74 +118,61 @@ def review_notice(samples) -> None:
         )
 
 
-def pcoa_section(calculator: DistanceCalculator, matrix: pd.DataFrame) -> None:
+def pcoa_section(matrix: pd.DataFrame) -> None:
     if len(matrix) < 2:
         st.info("PCoA needs at least two samples with genotype results.")
         return
-    coords_array, _ = calculator.perform_pcoa(matrix)
+    coords_array, _ = perform_pcoa(matrix)
     coords = pd.DataFrame(coords_array, columns=["PCoA1", "PCoA2"], index=matrix.index)
-    fields = {key for meta in calculator.metadata.values() for key in meta}
+    metadata = {sid: project().samples[sid].metadata for sid in matrix.index}
+    fields = {key for meta in metadata.values() for key in meta}
     color_by = st.selectbox(
         "Color PCoA by metadata field",
         options=["None", *sorted({"Population", "Sample Name"} | fields)],
     )
     fig = plot_pcoa(
         coords,
-        metadata=calculator.metadata,
+        metadata=metadata,
         color_by=color_by if color_by != "None" else None,
     )
     st.plotly_chart(fig, width="stretch")
 
 
-def included_markers_section(marker_configs) -> None:
+def included_markers_section(included: list[str]) -> None:
     st.subheader("🧬 Included Markers")
     with st.expander("Marker filter results", expanded=False):
-        included = st.session_state["included_markers"]
-        excluded = sorted(set(marker_configs) - set(included))
+        excluded = sorted({m.marker for m in project().markers} - set(included))
         st.write(f"**Included markers ({len(included)}):** {', '.join(included)}")
         st.write(f"**Excluded markers ({len(excluded)}):** {', '.join(excluded)}")
 
 
-def run():
+def run() -> None:
     st.title("Population Structure Analysis")
-    samples = {k: s for k, s in st.session_state.samples.items() if s.marker_results}
-    if not samples:
+    calls = project().calls()
+    if not calls:
         st.info("No genotype results available. Please process samples first.")
         return
-
-    marker_configs = {m.marker: m for m in st.session_state.marker_list}
-    populations = {s.sample_uid: s.population for s in samples.values()}
-    genotype_df = build_genotype_results_df(samples)
-    genotype_df["_Pop"] = genotype_df["sample_uid"].map(populations)
 
     config = distance_settings()
     if config is None:
         st.info("Choose a distance metric in Advanced Settings to continue.")
         return
-    st.session_state["distance_config"] = config
-    calculator = DistanceCalculator(
-        {sid: s.marker_results for sid, s in samples.items()},
-        marker_configs,
-        sample_metadata={sid: s.metadata for sid, s in samples.items()},
-    )
-    update_distances(calculator, config)
-    matrix = st.session_state["distance_matrix"]
+    project().distance_config = config
+    distances = current_distances(calls)
 
-    review_notice(samples)
+    review_notice(calls)
     st.subheader("Export")
-    export_section(samples, genotype_df)
+    export_section(calls)
     with st.expander("Distance Matrix"):
-        st.dataframe(matrix, height=300, width="stretch")
-    pcoa_section(calculator, matrix)
-    included_markers_section(marker_configs)
-    hwe_section(genotype_df, marker_configs)
-    fst_section(genotype_df)
+        st.dataframe(distances.matrix, height=300, width="stretch")
+    pcoa_section(distances.matrix)
+    included_markers_section(distances.included_markers)
+    hwe_section(calls)
+    fst_section(calls)
 
     if config.debug_mode:
         with st.expander("📜 Debug Log"):
-            st.text_area(
-                "Distance Log", st.session_state["distance_debug_log"], height=300
-            )
+            st.text_area("Distance Log", "\n".join(distances.log), height=300)
 
 
 run()

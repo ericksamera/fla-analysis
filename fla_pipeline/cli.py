@@ -40,7 +40,14 @@ def main() -> None:
     except ValidationError as error:
         parser.error(f"{args.markers} has unusable markers:\n{explain(error)}")
 
-    result = json.dumps(run_pipeline(str(args.file), GlobalConfig(), markers), indent=4)
+    output = run_pipeline(str(args.file), GlobalConfig(), markers)
+    if not output["fsa_data"]["smap"]:
+        print(
+            f"[WARNING] {args.file} has no fragment sizes, so nothing can be called. "
+            "Run size calling on it first.",
+            file=sys.stderr,
+        )
+    result = json.dumps(output, indent=4)
     if args.output:
         args.output.write_text(result, encoding="utf-8")
         print(f"[✓] Output written to: {args.output}")

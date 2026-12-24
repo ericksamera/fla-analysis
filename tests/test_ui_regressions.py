@@ -2,19 +2,28 @@
 
 from typing import Any
 
+import numpy as np
 import pytest
-from helpers import button, make_marker, open_page, traced_sample
+from helpers import (
+    button,
+    make_marker,
+    open_page,
+    project_in,
+    results_of,
+    traced_sample,
+)
 from pydantic import ValidationError
 from streamlit.testing.v1 import AppTest
 
 from fla_pipeline.config import GlobalConfig
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.sample import Sample
-from interface.components.markers import next_marker_name
+from fla_pipeline.models.trace import Trace
+from fla_pipeline.project import Project
 
 
 def markers_in(app: AppTest) -> list[tuple[str, tuple[int, int]]]:
-    return [(m.marker, m.bins) for m in app.session_state["marker_list"]]
+    return [(m.marker, m.bins) for m in project_in(app).markers]
 
 
 def test_deleting_first_marker_keeps_the_others() -> None:
@@ -33,7 +42,7 @@ def test_deleting_first_marker_keeps_the_others() -> None:
 
 def test_replacing_markers_does_not_reuse_old_widget_values() -> None:
     app = open_page("setup", [make_marker("Old")])
-    app.session_state["marker_list"] = [make_marker("New", bins=(200, 220))]
+    project_in(app).markers = [make_marker("New", bins=(200, 220))]
     app.run()
     assert markers_in(app) == [("New", (200, 220))]
 
@@ -74,7 +83,7 @@ def test_wide_marker_values_are_kept(settings: dict[str, Any]) -> None:
     app = open_page("setup", [marker])
     app.run()
     assert not app.exception
-    assert app.session_state["marker_list"][0].model_dump() == marker.model_dump()
+    assert project_in(app).markers[0].model_dump() == marker.model_dump()
 
 
 def test_unknown_dye_can_be_corrected() -> None:
@@ -86,7 +95,7 @@ def test_unknown_dye_can_be_corrected() -> None:
     app.run()
     assert not app.exception
     assert not app.warning
-    assert app.session_state["marker_list"][0].channel == "6-FAM"
+    assert project_in(app).markers[0].channel == "6-FAM"
 
 
 def test_polyploid_session_requires_a_supported_choice() -> None:
@@ -98,15 +107,15 @@ def test_polyploid_session_requires_a_supported_choice() -> None:
     )
     assert any("polyploid" in w.value for w in app.warning)
     assert app.radio[0].options == ["Haploid (n)", "Diploid (2n)"]
-    assert app.session_state["config"].ploidy == 4
+    assert project_in(app).config.ploidy == 4
     assert button(app, "Run Genotype Calling").disabled
 
     app.radio[0].set_value("Diploid (2n)").run()
-    assert app.session_state["config"].ploidy == 2
+    assert project_in(app).config.ploidy == 2
     assert not app.warning
     button(app, "Run Genotype Calling").click().run()
     assert not app.exception
-    results = app.session_state["samples"]["s"].marker_results
+    results = results_of(project_in(app).samples["s"])
     assert results["A"].alleles == [100, 100]
 
 
@@ -127,8 +136,8 @@ def test_analysis_page_handles_few_samples(count: int, plots: int) -> None:
 
 
 def test_default_marker_name_is_unique_after_deletion() -> None:
-    markers = [make_marker("Marker2"), make_marker("Marker3")]
-    assert next_marker_name(markers) == "Marker4"
+    project = Project(markers=[make_marker("Marker2"), make_marker("Marker3")])
+    assert project.add_marker().marker == "Marker4"
 
 
 def test_marker_uid_is_not_exported_and_negative_bins_are_rejected() -> None:
@@ -140,7 +149,28 @@ def test_marker_uid_is_not_exported_and_negative_bins_are_rejected() -> None:
 def test_sample_renamed_in_metadata_keeps_its_name_on_the_setup_page() -> None:
     sample = traced_sample("s", {100: 9_000})
     app = open_page("metadata", [make_marker()], samples={"s": sample})
-    app.session_state["samples"]["s"].metadata["Sample Name"] = "Renamed"
+    project_in(app).samples["s"].metadata["Sample Name"] = "Renamed"
     app.switch_page("interface/pages/setup.py").run()
     assert not app.exception
-    assert app.session_state["samples"]["s"].name == "Renamed"
+    assert project_in(app).samples["s"].name == "Renamed"
+
+
+def test_group_of_an_imported_sample_is_offered() -> None:
+    sample = traced_sample("s", {100: 9_000})
+    sample.metadata["Population"] = "North"
+    app = open_page("metadata", [make_marker()], samples={"s": sample})
+    assert "North" in app.pills[0].options
+
+
+def test_upload_reads_files_and_reports_missing_sizes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unsized = Trace("x", np.array([]), {"VIC": np.zeros(50)})
+    monkeypatch.setattr("interface.components.upload.load_fsa", lambda file: unsized)
+    app = open_page("setup", [make_marker()])
+    button(app, "Upload Files").click().run()
+    app.file_uploader[0].upload("Leaf7_run1.fsa", b"x", "application/octet-stream")
+    app.run()
+    assert not app.exception
+    assert project_in(app).samples["Leaf7_run1"].name == "Leaf7"
+    assert "no fragment sizes" in app.warning[0].value
