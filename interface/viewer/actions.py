@@ -7,7 +7,15 @@ import streamlit as st
 
 from fla_pipeline import review
 from fla_pipeline.config import MarkerConfig
+from fla_pipeline.core.size_standard import (
+    FEWEST_PEAKS,
+    STANDARDS,
+    Sizing,
+    find_sizing,
+    make_sizing,
+)
 from fla_pipeline.models.genotype import GenotypeResult
+from fla_pipeline.models.trace import Trace
 from interface.session import (
     note_change,
     project,
@@ -17,7 +25,9 @@ from interface.session import (
     set_notices,
     show_in_viewer,
     viewed,
+    views_standard,
 )
+from interface.viewer.payload import peaks_of_standard, sizing_of
 
 Item = tuple[str, str]  # (sample_id, marker name)
 
@@ -54,14 +64,17 @@ def _result(item: Item) -> GenotypeResult | None:
 
 def _go(action: Mapping[str, Any]) -> None:
     if action["sample"] in project().samples:
-        show_in_viewer(action["sample"], action.get("marker"))
+        show_in_viewer(
+            action["sample"], action.get("marker"), bool(action.get("standard"))
+        )
 
 
 def _step(action: Mapping[str, Any]) -> None:
     """Another sample, keeping the marker so that samples can be compared."""
     ids = list(project().samples)
     sample_id, marker = viewed()
-    show_in_viewer(ids[(ids.index(sample_id) + int(action["by"])) % len(ids)], marker)
+    following = ids[(ids.index(sample_id) + int(action["by"])) % len(ids)]
+    show_in_viewer(following, marker, views_standard())
 
 
 def _next(action: Mapping[str, Any]) -> None:
@@ -153,6 +166,109 @@ def _genotype(action: Mapping[str, Any]) -> None:
     show_in_viewer(viewed()[0], marker.marker)
 
 
+# --- The size standard ---
+#
+# Changes are tried out on a draft, because every size in the sample depends on them.
+
+
+def sizing_draft(sample_id: str) -> Sizing | None:
+    draft = st.session_state.get("sizing_draft")
+    return draft[1] if draft and draft[0] == sample_id else None
+
+
+def _trace() -> Trace:
+    trace = project().samples[viewed()[0]].trace
+    if trace is None:
+        raise ValueError("this sample has no trace.")
+    return trace
+
+
+def _current_sizing() -> Sizing:
+    return sizing_draft(viewed()[0]) or sizing_of(_trace(), project().config)
+
+
+def _set_draft(sizing: Sizing) -> None:
+    st.session_state["sizing_draft"] = (viewed()[0], sizing)
+
+
+def _place_label(action: Mapping[str, Any]) -> None:
+    """Move one label to another peak, or take it off."""
+    sizing = _current_sizing()
+    size, scan = int(action["size"]), action.get("scan")
+    if size not in sizing.sizes:
+        return
+    scans = {s: at for s, at in sizing.scans.items() if s != size and at != scan}
+    if scan is not None:
+        scans[size] = int(scan)
+    peaks = peaks_of_standard(_trace(), project().config)
+    _set_draft(make_sizing(sizing.standard, sizing.sizes, scans, peaks, by_hand=True))
+
+
+def _find_labels(action: Mapping[str, Any]) -> None:
+    """Look for all peaks, or with `keep` only for those without a label."""
+    sizing = _current_sizing()
+    name = str(action.get("name") or sizing.standard)
+    if name in STANDARDS:
+        sizes: list[int] = []
+    else:
+        sizes = [int(s) for s in action.get("sizes") or sizing.sizes]
+        if len(sizes) < FEWEST_PEAKS or min(sizes) <= 0:
+            raise ValueError(
+                f"type at least {FEWEST_PEAKS} sizes, such as 50, 75, 100."
+            )
+    placed = {}
+    if action.get("keep"):
+        placed = {s: at for s, at in sizing.scans.items() if s not in sizing.misplaced}
+    peaks = peaks_of_standard(_trace(), project().config)
+    _set_draft(find_sizing(peaks, name, sizes, placed))
+
+
+def _use_sizing(action: Mapping[str, Any]) -> None:
+    draft = sizing_draft(viewed()[0])
+    if draft is None:
+        return
+    if len(draft.scans) < FEWEST_PEAKS or not len(draft.sizes_of_scans(1)):
+        raise ValueError(f"at least {FEWEST_PEAKS} labels must be placed, in order.")
+    _trace().resize(draft)
+    if action.get("all"):
+        _size_others_like(draft)
+    st.session_state.pop("sizing_draft")
+    note_change()
+    recall()
+
+
+def _size_others_like(draft: Sizing) -> None:
+    """Use the same standard for every sample that is not sized with it yet."""
+    done, left = 0, 0
+    sizes = () if draft.standard in STANDARDS else draft.sizes
+    for sample in project().samples.values():
+        trace = sample.trace
+        if trace is None or trace is _trace():
+            continue
+        now = trace.sizing
+        if now and not now.problem and now.sizes == draft.sizes:
+            continue
+        found = find_sizing(
+            peaks_of_standard(trace, project().config), draft.standard, sizes
+        )
+        if found.problem:
+            left += 1
+        else:
+            trace.resize(found)
+            done += 1
+    if left:
+        set_notices(
+            [
+                f"{done} other samples were sized with {draft.standard}. {left} could "
+                "not be, and need their labels checked."
+            ]
+        )
+
+
+def _drop_sizing(action: Mapping[str, Any]) -> None:
+    st.session_state.pop("sizing_draft", None)
+
+
 def _list_peaks(action: Mapping[str, Any]) -> None:
     """Read a marker as a peak list, because one locus can't explain its peaks."""
     marker = next(m for m in project().markers if m.marker == action["marker"])
@@ -161,6 +277,10 @@ def _list_peaks(action: Mapping[str, Any]) -> None:
 
 _ACTIONS = {
     "list_peaks": _list_peaks,
+    "place_label": _place_label,
+    "find_labels": _find_labels,
+    "use_sizing": _use_sizing,
+    "drop_sizing": _drop_sizing,
     "go": _go,
     "step": _step,
     "next": _next,

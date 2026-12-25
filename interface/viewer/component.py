@@ -1,7 +1,7 @@
 """Streamlit mount for the trace viewer (st.components.v2).
 
-The frontend is `viewer.js` and `viewer.css`, passed inline, so there is no build
-step. Zooming, scaling and choosing peaks happen in the browser. Anything that
+The frontend is `viewer.js`, `standard.js` and `viewer.css`, passed inline as one module,
+so there is no build step. Zooming, scaling and choosing peaks happen in the browser. Anything that
 changes the project comes back as one `action`; see `actions.py`.
 """
 
@@ -18,7 +18,10 @@ _HERE = Path(__file__).parent
 _viewer = st.components.v2.component(
     "flare_trace_viewer",
     css=(_HERE / "viewer.css").read_text(encoding="utf-8"),
-    js=(_HERE / "viewer.js").read_text(encoding="utf-8"),
+    js="\n".join(
+        (_HERE / name).read_text(encoding="utf-8")
+        for name in ("viewer.js", "standard.js")
+    ),
     isolate_styles=False,
 )
 

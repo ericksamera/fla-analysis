@@ -10,8 +10,16 @@ from fla_pipeline import review
 from fla_pipeline.calling.peak_list import unsure_peaks
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
+from fla_pipeline.core.size_standard import (
+    STANDARD_DYE,
+    STANDARDS,
+    Sizing,
+    sizing_in_file,
+    standard_peaks,
+)
 from fla_pipeline.export.tables import markers_at
 from fla_pipeline.models.call import genotype_text, short_text
+from fla_pipeline.models.peak import SPIKE, TOO_NARROW
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
 from fla_pipeline.project import Project
@@ -29,16 +37,9 @@ def viewer_payload(
     can_undo: bool = False,
 ) -> dict[str, Any]:
     sample = project.samples[sample_id]
-    ids = list(project.samples)
     marker = next((m for m in project.markers if m.marker == marker_name), None)
     return {
-        "sample": {
-            "id": sample_id,
-            "name": sample.name,
-            "file": f"{sample_id}.fsa",
-            "population": sample.population,
-            "place": f"{ids.index(sample_id) + 1} of {len(ids)}",
-        },
+        "sample": _sample(project, sample_id),
         "samples": _sample_list(project, marker, waiting),
         "trace": _trace(sample.trace),
         "dyes": [{"name": dye, "color": color} for dye, color in DYES.items()],
@@ -67,6 +68,106 @@ def viewer_payload(
         "toCheck": len(waiting),
         "canUndo": can_undo,
     }
+
+
+def _sample(project: Project, sample_id: str) -> dict[str, Any]:
+    sample = project.samples[sample_id]
+    ids = list(project.samples)
+    sizing = sample.trace.sizing if sample.trace else None
+    return {
+        "id": sample_id,
+        "name": sample.name,
+        "file": f"{sample_id}.fsa",
+        "population": sample.population,
+        "place": f"{ids.index(sample_id) + 1} of {len(ids)}",
+        "sizing": f"{sizing.standard}: {sizing.summary}" if sizing else "",
+        "sizingProblem": sizing.problem if sizing else "",
+        "sizeShift": sample.trace.size_shift if sample.trace else 0.0,
+    }
+
+
+def standard_payload(
+    project: Project, sample_id: str, draft: Sizing | None
+) -> dict[str, Any]:
+    """The size standard of one sample, with a label on each of its peaks."""
+    trace = project.samples[sample_id].trace
+    peaks = peaks_of_standard(trace, project.config)
+    sizing = draft or sizing_of(trace, project.config)
+    misplaced = sizing.misplaced
+    signal = trace.channels.get(STANDARD_DYE, np.zeros(0)) if trace else np.zeros(0)
+    return {
+        "sample": _sample(project, sample_id),
+        "samples": [_sizing_row(i, s) for i, s in project.samples.items()],
+        "trace": (
+            {
+                "sized": False,
+                "x": list(range(len(signal))),
+                "y": {STANDARD_DYE: _whole(signal)},
+            }
+            if len(signal)
+            else None
+        ),
+        "dyes": [{"name": dye, "color": color} for dye, color in DYES.items()],
+        "peaks": [],
+        "pool": [],
+        "minHeight": 0,
+        "ploidy": 2,
+        "markers": [
+            {"name": m.marker, "dye": m.channel, "low": m.bins[0], "high": m.bins[1]}
+            for m in project.markers
+        ],
+        "call": None,
+        "others": [],
+        "toCheck": 0,
+        "canUndo": False,
+        "standard": {
+            "name": sizing.standard,
+            "names": list(dict.fromkeys([*STANDARDS, sizing.standard])),
+            "sizes": sizing.sizes,
+            "summary": sizing.summary,
+            "problem": sizing.problem,
+            "changed": draft is not None,
+            "peaks": [{"scan": s, "height": round(h)} for s, h in peaks.items()],
+            "labels": [
+                {
+                    "size": size,
+                    "scan": sizing.scans.get(size),
+                    "error": _finite(sizing.errors.get(size)),
+                    "bad": size in misplaced,
+                }
+                for size in sizing.sizes
+            ],
+        },
+    }
+
+
+def _finite(value: float | None) -> float | None:
+    return round(value, 2) if value is not None and np.isfinite(value) else None
+
+
+def _sizing_row(sample_id: str, sample: Sample) -> dict[str, Any]:
+    sizing = sample.trace.sizing if sample.trace else None
+    return {
+        "id": sample_id,
+        "name": sample.name,
+        "note": "Check sizing" if sizing and sizing.problem else "",
+        "toCheck": bool(sizing and sizing.problem),
+        "sizing": (sizing.problem or sizing.summary) if sizing else "Not checked yet",
+    }
+
+
+def peaks_of_standard(trace: Trace | None, config: GlobalConfig) -> dict[int, float]:
+    if trace is None:
+        return {}
+    return standard_peaks(trace.channels, config.instrument_saturation_value)
+
+
+def sizing_of(trace: Trace | None, config: GlobalConfig) -> Sizing:
+    """The labels behind a trace's sizes, also if it was saved without them."""
+    if trace and trace.sizing:
+        return trace.sizing
+    measured = trace.measured_sizes if trace else np.zeros(0)
+    return sizing_in_file(peaks_of_standard(trace, config), measured, None)
 
 
 def _sample_list(
@@ -193,6 +294,7 @@ def _call(
                 "height": round(peak.intensity),
                 "ignored": peak.ignored
                 or ("small beside the tallest peak" if name in unsure else ""),
+                "isSpike": peak.ignored in (SPIKE, TOO_NARROW),
             }
             for name, peak in review.candidate_peaks(
                 sample, marker, project.config
@@ -241,6 +343,17 @@ def _others(
                 "id": call.sample_id,
                 "name": call.sample_name,
                 "genotype": short_text(call.result),
+                # Detected peaks only, so that a spike does not set the scale.
+                "top": max(
+                    (
+                        peak.intensity
+                        for peak in (project.samples[call.sample_id].peaks or {}).get(
+                            marker.channel, []
+                        )
+                        if low <= peak.position <= high
+                    ),
+                    default=0.0,
+                ),
                 "x": np.round(trace.smap[window], 2).tolist(),
                 "y": _whole(trace.channels[marker.channel][window]),
             }

@@ -43,8 +43,8 @@ def main() -> None:
     output = run_pipeline(str(args.file), GlobalConfig(), markers)
     if not output["fsa_data"]["smap"]:
         print(
-            f"[WARNING] {args.file} has no fragment sizes, so nothing can be called. "
-            "Run size calling on it first.",
+            f"[WARNING] {args.file} could not be sized, so nothing can be called. "
+            "Its size standard was not recognized.",
             file=sys.stderr,
         )
     result = json.dumps(output, indent=4)

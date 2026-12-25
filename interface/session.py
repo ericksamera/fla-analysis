@@ -64,14 +64,20 @@ def read_marker_as(marker: MarkerConfig, read_as: str) -> None:
 # --- Where the trace viewer is ---
 
 
-def show_in_viewer(sample_id: str, marker: str | None = None) -> None:
+def show_in_viewer(
+    sample_id: str, marker: str | None = None, standard: bool = False
+) -> None:
+    """Show a marker, or without one the size standard or the whole trace."""
+    st.session_state["view_standard"] = standard
     st.session_state["view_sample"] = sample_id
     st.session_state["view_marker"] = marker
 
 
-def open_traces(sample_id: str, marker: str | None = None) -> None:
+def open_traces(
+    sample_id: str, marker: str | None = None, standard: bool = False
+) -> None:
     """Show a sample, and go to the Traces page when this run ends."""
-    show_in_viewer(sample_id, marker)
+    show_in_viewer(sample_id, marker, standard)
     st.session_state["open_traces"] = True
 
 
@@ -89,6 +95,19 @@ def viewed() -> tuple[str, str | None]:
     return sample_id, marker
 
 
+def views_standard() -> bool:
+    return bool(st.session_state.get("view_standard"))
+
+
+def samples_to_size() -> list[str]:
+    """Samples whose sizes can't be trusted yet."""
+    return [
+        sample_id
+        for sample_id, sample in project().samples.items()
+        if sample.trace and sample.trace.sizing and sample.trace.sizing.problem
+    ]
+
+
 # --- Opening files ---
 
 
@@ -101,6 +120,8 @@ def load_project(data: dict[str, Any]) -> None:
         "review_undo",
         "view_sample",
         "view_marker",
+        "view_standard",
+        "sizing_draft",
     ):
         st.session_state.pop(key, None)
     set_notices(project_warnings(data))

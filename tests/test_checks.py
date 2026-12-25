@@ -119,7 +119,7 @@ def test_command_line_warns_about_files_without_sizes(
     monkeypatch.setattr("fla_pipeline.pipeline.load_fsa", lambda path: unsized)
     run_cli(monkeypatch, fsa, "--markers", markers)
     printed = capsys.readouterr()
-    assert "no fragment sizes" in printed.err
+    assert "could not be sized" in printed.err
     assert json.loads(printed.out)["marker_results"]["A"]["alleles"] == []
 
 

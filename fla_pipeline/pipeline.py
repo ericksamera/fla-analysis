@@ -23,7 +23,7 @@ from fla_pipeline.review import carry_over_reviews
 
 # Raise this when the same trace can give a different genotype than before, so that
 # saved projects ask to be called again.
-CALLING_RULES = 4
+CALLING_RULES = 5
 
 MOST_ALIGNMENT_ROUNDS = 4  # bins and shifts depend on each other
 
@@ -87,6 +87,9 @@ def call_traces(
                     f"All sizes in this sample were moved by {shift:+.2f} bp, to line "
                     "up with the bins of its markers."
                 )
+        if trace.sizing and trace.sizing.problem:
+            for genotype in genotypes.values():
+                genotype.add_doubt(f"Check the sizing. {trace.sizing.problem}")
         called.append((peaks, genotypes))
     return markers, called
 

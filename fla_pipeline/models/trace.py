@@ -4,6 +4,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from fla_pipeline.core.size_standard import Sizing
+
 
 def _to_json_list(values: NDArray[np.float64]) -> list:
     """Whole numbers (raw intensities) are written as ints to keep files small."""
@@ -20,6 +22,7 @@ class Trace:
     name: str
     smap: NDArray[np.float64]
     channels: dict[str, NDArray[np.float64]]
+    sizing: Sizing | None = None  # None if it was saved before this was recorded
     size_shift: float = field(default=0.0, init=False)  # bp added to every size
     measured_sizes: NDArray[np.float64] = field(init=False, repr=False)
 
@@ -33,6 +36,13 @@ class Trace:
         # Scans outside the size standard have no size, which is stored as zero.
         self.smap = np.where(measured > 0, measured + shift, measured)
 
+    def resize(self, sizing: Sizing) -> None:
+        """Size the trace again, from other labels on its size standard."""
+        count = max(map(len, self.channels.values()), default=0)
+        self.sizing = sizing
+        self.measured_sizes = sizing.sizes_of_scans(count)
+        self.shift_sizes(0.0)
+
     @property
     def is_sized(self) -> bool:
         return len(self.smap) > 0
@@ -42,6 +52,7 @@ class Trace:
             "name": self.name,
             "smap": self.measured_sizes.tolist(),
             "size_shift": self.size_shift,
+            "sizing": self.sizing.to_dict() if self.sizing else None,
             "channels": {k: _to_json_list(v) for k, v in self.channels.items()},
         }
 
@@ -51,6 +62,7 @@ class Trace:
             name=data.get("name", default_name),
             smap=np.array(data["smap"], dtype=float),
             channels={k: np.array(v, dtype=float) for k, v in data["channels"].items()},
+            sizing=Sizing.from_dict(data["sizing"]) if data.get("sizing") else None,
         )
         trace.shift_sizes(float(data.get("size_shift", 0.0)))
         return trace

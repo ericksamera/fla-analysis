@@ -609,3 +609,33 @@
 .fl-keys dd {
   margin: 0;
 }
+
+.fl-tv .fl-label {
+  position: absolute;
+  min-width: 32px;
+  height: 21px;
+  padding: 0 3px;
+  transform: translateX(-50%);
+  border: 1px solid var(--fl-line);
+  border-radius: 5px;
+  background: var(--st-background-color);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+}
+.fl-tv .fl-label.fl-bad,
+.fl-tv .fl-label.fl-moving {
+  z-index: 1;
+  border-color: var(--st-primary-color);
+  background: var(--st-primary-color);
+  color: #ffffff;
+}
+.fl-tv .fl-label.fl-moving {
+  cursor: grabbing;
+}
+.fl-table td .fl-btn {
+  margin-right: 6px;
+}

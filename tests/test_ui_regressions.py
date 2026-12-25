@@ -216,7 +216,7 @@ def test_upload_reads_files_and_reports_missing_sizes(
     app = upload(open_page("traces"), "Leaf7_run1.fsa", b"x")
     assert not app.exception
     assert project_in(app).samples["Leaf7_run1"].name == "Leaf7"
-    assert "no fragment sizes" in shown(app.warning)
+    assert "no size standard" in shown(app.warning)
 
 
 def test_a_saved_project_or_a_marker_list_can_be_dropped() -> None:

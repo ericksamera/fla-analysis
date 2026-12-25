@@ -64,9 +64,19 @@ def remove_spikes(
         for peak in found:
             if peak not in narrow[dye]:
                 kept[dye].append(peak)
-            elif _on_a_peak(peak, sizes, channels[dye], usual):
-                peak.doubt = "has a spike on top, so its height is uncertain"
-                kept[dye].append(peak)
+            elif beside := _height_beside(peak, sizes, channels[dye], usual):
+                # The real peak is about twice as high as at half its width. That also
+                # shows whether it is an allele, or only light from another dye.
+                height = min(peak.intensity, round(2 * beside, 2))
+                kept[dye].append(
+                    Peak(
+                        peak.position,
+                        height,
+                        corrected_intensity=height,
+                        width=usual,
+                        doubt="has a spike on top, so its height is uncertain",
+                    )
+                )
             else:
                 elsewhere = any(
                     abs(p.position - peak.position) <= SAME_PLACE
@@ -79,13 +89,14 @@ def remove_spikes(
     return kept, removed
 
 
-def _on_a_peak(
+def _height_beside(
     peak: Peak, sizes: NDArray[np.float64], signal: NDArray[np.float64], usual: float
-) -> bool:
-    """Whether the signal stays high where a spike alone would be over."""
+) -> float:
+    """The signal where a spike alone would be over, or 0 if there is nothing left."""
     signal = signal[: len(sizes)]
     beside = [
         signal[np.nanargmin(abs(sizes[: len(signal)] - (peak.position + side)))]
         for side in (-usual / 2, usual / 2)
     ]
-    return bool(min(beside) >= SHOULDER * peak.intensity)
+    lowest = float(min(beside))
+    return lowest if lowest >= SHOULDER * peak.intensity else 0.0

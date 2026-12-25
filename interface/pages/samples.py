@@ -11,6 +11,7 @@ from interface.session import (
     project,
     recall,
     review_threshold,
+    samples_to_size,
 )
 from interface.viewer.actions import queue
 
@@ -61,6 +62,22 @@ def next_card(waiting: list[tuple[str, str]]) -> None:
             st.markdown("**Next** · Every call is good or reviewed.", width="stretch")
             if st.button("See the results", type="primary"):
                 st.switch_page("interface/pages/results.py")
+
+
+def sizing_card() -> None:
+    to_size = samples_to_size()
+    if not to_size:
+        return
+    first = project().samples[to_size[0]]
+    with st.container(border=True, horizontal=True, vertical_alignment="center"):
+        st.markdown(
+            f"**Sizing** · {plural(len(to_size), 'sample')} to check before trusting "
+            f"the genotypes. First is {first.name}.",
+            width="stretch",
+        )
+        if st.button("Check sizing", type="primary"):
+            open_traces(to_size[0], standard=True)
+            st.rerun()
 
 
 def sample_status(sample_id: str, open_samples: set[str]) -> str:
@@ -227,6 +244,7 @@ def run() -> None:
         parts.append(plural(len(project().markers), "marker"))
         parts.append(plural(len(project().calls()), "call"))
     st.caption(" · ".join(parts))
+    sizing_card()
     next_card(waiting)
     changed_calls()
 

@@ -17,34 +17,37 @@ pip install .
 fla-call sample.fsa --markers markers.json --output result.json
 ```
 
-Sizes are read from the file, so `.fsa` files must already be sized.
+Sizes in a `.fsa` file are used if they fit its size standard. Otherwise FLAre sizes the
+file itself from GeneScan 500 LIZ, 600 LIZ or your own list of sizes.
 
 ## How the code is organized
 
 `fla_pipeline/` does the analysis and never imports Streamlit. `interface/` is the app.
 
-| To change...                                       | Look in                      |
-| -------------------------------------------------- | ---------------------------- |
-| Settings, their defaults and allowed ranges        | `fla_pipeline/config/`       |
-| File loading, peak detection, binning, saturation  | `fla_pipeline/core/`         |
-| How peaks become a genotype, and its confidence    | `fla_pipeline/calling/`      |
-| Telling dye spikes from DNA                        | `core/spikes.py`             |
-| Lining up samples whose sizes are off              | `core/sizing.py`             |
-| Which peaks a peak list holds                      | `calling/peak_list.py`       |
-| Comparing samples by shared peaks                  | `analysis/shared_peaks.py`   |
-| Reasons to send a call to review                   | `calling/doubts.py`          |
-| Where bins are and what alleles are called         | `core/ladder.py`             |
-| The order of the steps                             | `fla_pipeline/pipeline.py`   |
-| Manual review rules and history                    | `fla_pipeline/review.py`     |
-| Distances, HWE, FST                                | `fla_pipeline/analysis/`     |
-| Tables and export formats                          | `fla_pipeline/export/`       |
-| A project: calling, renaming, saving, loading      | `fla_pipeline/project.py`    |
-| A screen                                           | `interface/pages/`           |
-| The trace viewer: what it draws, and its shortcuts | `interface/viewer/viewer.js` |
-| What the trace viewer is given, and can change     | `payload.py`, `actions.py`   |
-| Opening, saving and exporting files                | `interface/components/`      |
-| Plots                                              | `interface/plotting/`        |
-| What the app remembers between clicks              | `interface/session.py`       |
+| To change...                                       | Look in                        |
+| -------------------------------------------------- | ------------------------------ |
+| Settings, their defaults and allowed ranges        | `fla_pipeline/config/`         |
+| File loading, peak detection, binning, saturation  | `fla_pipeline/core/`           |
+| How peaks become a genotype, and its confidence    | `fla_pipeline/calling/`        |
+| Recognizing the size standard                      | `core/size_standard.py`        |
+| Telling dye spikes from DNA                        | `core/spikes.py`               |
+| Lining up samples whose sizes are off              | `core/sizing.py`               |
+| Which peaks a peak list holds                      | `calling/peak_list.py`         |
+| Comparing samples by shared peaks                  | `analysis/shared_peaks.py`     |
+| Reasons to send a call to review                   | `calling/doubts.py`            |
+| Where bins are and what alleles are called         | `core/ladder.py`               |
+| The order of the steps                             | `fla_pipeline/pipeline.py`     |
+| Manual review rules and history                    | `fla_pipeline/review.py`       |
+| Distances, HWE, FST                                | `fla_pipeline/analysis/`       |
+| Tables and export formats                          | `fla_pipeline/export/`         |
+| A project: calling, renaming, saving, loading      | `fla_pipeline/project.py`      |
+| A screen                                           | `interface/pages/`             |
+| The trace viewer: what it draws, and its shortcuts | `interface/viewer/viewer.js`   |
+| The size standard view                             | `interface/viewer/standard.js` |
+| What the trace viewer is given, and can change     | `payload.py`, `actions.py`     |
+| Opening, saving and exporting files                | `interface/components/`        |
+| Plots                                              | `interface/plotting/`          |
+| What the app remembers between clicks              | `interface/session.py`         |
 
 The trace viewer keeps zoom, dyes and chosen peaks in the browser. Anything that changes
 the project comes back to Python as one action, such as `review` or `genotype`. There is

@@ -4,10 +4,10 @@ import streamlit as st
 
 from fla_pipeline.config.version import __VERSION__
 from interface.components.files import add_files, empty_pickers, file_pickers
-from interface.session import project, review_threshold, viewed
-from interface.viewer.actions import queue
+from interface.session import project, review_threshold, viewed, views_standard
+from interface.viewer.actions import queue, sizing_draft
 from interface.viewer.component import trace_viewer
-from interface.viewer.payload import viewer_payload
+from interface.viewer.payload import standard_payload, viewer_payload
 
 STEPS = (
     (
@@ -43,7 +43,7 @@ def splash() -> None:
         files = file_pickers("splash")
         st.caption(
             "A saved project or a marker list (.json) can be dropped here too. Files "
-            "must already be sized."
+            "without sizes are sized from their GeneScan 500 or 600 LIZ standard."
         )
     if project().markers:
         count = len(project().markers)
@@ -71,6 +71,9 @@ def run() -> None:
         splash()
         return
     sample_id, marker = viewed()
+    if views_standard():
+        trace_viewer(standard_payload(project(), sample_id, sizing_draft(sample_id)))
+        return
     trace_viewer(
         viewer_payload(
             project(),

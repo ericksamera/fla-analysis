@@ -97,11 +97,13 @@ def _add_sample(file: Any) -> list[str]:
         current.samples[sample_id] = new_sample(sample_id, trace, current.config)
     except Exception as error:
         return [f"{file.name} could not be read: {error}"]
-    if not trace.is_sized:
+    if trace.sizing and trace.sizing.problem:
         return [
-            f"{file.name} has no fragment sizes, so nothing can be called from it. "
-            "Run size calling on it first, then add it again."
+            f"{file.name}: check the sizing. {trace.sizing.problem} Open it in Traces "
+            "and choose Size standard."
         ]
+    if not trace.is_sized:
+        return [f"{file.name} has no size standard, so nothing can be called from it."]
     return []
 
 

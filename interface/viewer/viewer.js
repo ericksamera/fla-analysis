@@ -14,6 +14,7 @@ const LANE = 18; // px per row of marker bars
 const PRIMER_END = 50; // bp; leftover primers below this don't set the scale
 const MIN_SPAN = 4; // bp
 const DRAG_PX = 4;
+const STANDARD_VIEW = " standard"; // no marker name starts with a space
 
 const prefs = {
   off: ["LIZ"],
@@ -225,7 +226,12 @@ class Viewer {
     this.full = x.length > 1 ? [x[0], x[x.length - 1]] : [0, 1];
 
     // Another sample keeps the same place; another marker does not.
-    const scope = call ? `${call.marker} ${call.from} ${call.to}` : "whole";
+    const scope = call
+      ? `${call.marker} ${call.from} ${call.to}`
+      : data.standard
+        ? "standard"
+        : "whole";
+    if (!data.standard) this.placing = this.askSizes = null;
     if (memory.scope !== scope || !memory.view) {
       memory.scope = scope;
       this.gain = 1;
@@ -255,6 +261,7 @@ class Viewer {
 
   home() {
     const { call } = this.data;
+    if (this.data.standard) return this.standardHome();
     return call && this.calling ? [call.from, call.to] : [...this.full];
   }
 
@@ -273,6 +280,7 @@ class Viewer {
 
   shownDyes() {
     const all = Object.keys(this.data.trace ? this.data.trace.y : {});
+    if (this.data.standard) return all;
     if (!this.calling) return all.filter((dye) => !prefs.off.includes(dye));
     const mine = this.data.call.dye;
     // The marker's own dye is drawn last, on top.
@@ -353,6 +361,13 @@ class Viewer {
   /** Signal height at the top of the trace, before the gain. */
   scaleTop() {
     const { trace, call } = this.data;
+    if (this.data.standard) return this.standardTop();
+    // A spike that calling left out must not squash the real peaks.
+    if (this.calling && prefs.auto && !prefs.otherDyes) {
+      const real = call.candidates.filter((c) => !c.isSpike);
+      if (real.length)
+        return Math.max(this.data.minHeight, ...real.map((c) => c.height));
+    }
     const dyes = this.calling ? [call.dye] : this.shownDyes();
     let [from, to] = prefs.auto ? this.view : this.full;
     if (to > PRIMER_END * 1.2) from = Math.max(from, PRIMER_END);
@@ -431,7 +446,8 @@ class Viewer {
     this.width = width;
     this.height = height;
     this.paint(ctx, width, height);
-    this.placePeakButtons();
+    if (this.data.standard) this.placeLabels();
+    else this.placePeakButtons();
   }
 
   /** Everything in the trace area, also used for the exported figure. */
@@ -456,7 +472,7 @@ class Viewer {
       this.calling || !trace.sized
         ? []
         : this.lanes().map(({ lane }) => lane + 1);
-    this.roof = Math.max(0, ...rows) * LANE;
+    this.roof = this.data.standard ? 52 : Math.max(0, ...rows) * LANE;
     const room = Math.max(20, base - HEADROOM - this.roof);
     const toY = (signal) => base - 1 - (signal / top) * room;
     this.toY = toY;
@@ -511,6 +527,8 @@ class Viewer {
       ctx.fillRect(left, 0, 1, base);
       ctx.fillRect(right, 0, 1, base);
     }
+
+    if (this.data.standard) this.paintLabelLines(ctx, base);
 
     // Height lines, and the minimum height.
     ctx.font = `12px ${font}`;
@@ -691,9 +709,10 @@ class Viewer {
     const [first, last] = this.full;
     const toX = (size) => ((size - first) / (last - first)) * width;
     const dyes = this.calling ? [call.dye] : this.shownDyes();
-    let top = 100;
+    let top = this.data.standard ? this.standardTop() : 100;
     const start = last > PRIMER_END * 1.2 ? firstAt(trace.x, PRIMER_END) : 0;
-    for (const dye of dyes) {
+    // The leftover primer would hide the peaks of a size standard.
+    for (const dye of this.data.standard ? [] : dyes) {
       const y = trace.y[dye] || [];
       for (let i = start; i < y.length; i++) if (y[i] > top) top = y[i];
     }
@@ -730,7 +749,7 @@ class Viewer {
       ctx.globalAlpha = 0.9;
       ctx.strokeStyle = this.dye(this.data.call.dye);
       ctx.lineWidth = 1.25;
-      const top = Math.max(100, ...other.y);
+      const top = Math.max(100, other.top || Math.max(...other.y));
       const toY = (signal) => height - 3 - (signal / top) * (height - 14);
       this.drawLine(ctx, other.x, other.y, toX, toY, ...this.view, width);
     });
@@ -743,7 +762,7 @@ class Viewer {
     const { el } = this;
     this.closeSamples();
     el.place.textContent = sample.place;
-    el.marker.hidden = !markers.length;
+    el.marker.hidden = !trace;
     el.marker.replaceChildren(
       make("option", { value: "" }, "Whole trace"),
       ...markers.map((m) =>
@@ -754,8 +773,15 @@ class Viewer {
         ),
       ),
     );
-    el.marker.value = call ? call.marker : "";
-    el.fit.textContent = call ? "Fit marker" : "Fit trace";
+    el.marker.append(make("option", { value: STANDARD_VIEW }, "Size standard"));
+    const { standard } = this.data;
+    el.marker.value = call ? call.marker : standard ? STANDARD_VIEW : "";
+    el.size.hidden = Boolean(standard);
+    el.fit.textContent = call
+      ? "Fit marker"
+      : standard
+        ? "Fit standard"
+        : "Fit trace";
     el.canvas.setAttribute(
       "aria-label",
       call
@@ -775,7 +801,9 @@ class Viewer {
       });
       return make("label", { class: "fl-check" }, input, label);
     };
-    if (this.calling) {
+    if (standard) {
+      el.dyes.replaceChildren();
+    } else if (this.calling) {
       el.dyes.replaceChildren(
         check("Other dyes", prefs.otherDyes, (on) => (prefs.otherDyes = on)),
       );
@@ -830,6 +858,10 @@ class Viewer {
 
   renderStatus() {
     const { call, markers, minHeight, toCheck, canUndo, trace } = this.data;
+    if (this.data.standard) {
+      this.el.status.replaceChildren(...this.standardStatus());
+      return;
+    }
     const next = toCheck
       ? this.button(`Next to check · ${toCheck}`, () => this.send("next"), {
           title: "Next call to check (F)",
@@ -917,13 +949,17 @@ class Viewer {
         ),
       );
       parts.push(make("span", { class: "fl-spacer" }));
-      if (trace && !trace.sized) {
+      const { sizingProblem } = this.data.sample;
+      if (trace && (sizingProblem || !trace.sized)) {
         parts.push(
           make(
             "span",
             { class: "fl-badge fl-warn" },
-            "No fragment sizes: run size calling on this file",
+            sizingProblem || "This sample has no sizes yet.",
           ),
+          this.button("Check sizing", () => this.openStandard(), {
+            class: "fl-btn fl-main",
+          }),
         );
       } else {
         parts.push(
@@ -963,6 +999,10 @@ class Viewer {
     );
   }
 
+  openStandard() {
+    this.send("go", { sample: this.data.sample.id, standard: true });
+  }
+
   review(alleles) {
     const { sample, call } = this.data;
     if (call)
@@ -987,6 +1027,7 @@ class Viewer {
 
   tabList() {
     const { call, markers } = this.data;
+    if (this.data.standard) return this.standardTabs();
     if (call) {
       return [
         ["others", "Other samples", () => this.othersPanel()],
@@ -1010,7 +1051,11 @@ class Viewer {
   }
 
   renderBottom() {
-    const mode = this.data.call ? "call" : "whole";
+    const mode = this.data.call
+      ? "call"
+      : this.data.standard
+        ? "standard"
+        : "whole";
     const list = this.tabList();
     const current = list.find(([id]) => id === memory.tab[mode]) || list[0];
     const tabs = list.map(([id, label]) =>
@@ -1176,13 +1221,25 @@ class Viewer {
       ? "No trace data"
       : trace.sized
         ? `Sized from ${this.full[0].toFixed(0)} to ${this.full[1].toFixed(0)} bp`
-        : "No fragment sizes";
+        : "No sizes";
+    const shift = sample.sizeShift;
     return make(
       "div",
       { class: "fl-text" },
       make("p", {}, `File: ${sample.file}`),
       make("p", {}, `Population: ${sample.population}`),
       make("p", {}, sizes),
+      sample.sizing ? make("p", {}, `Size standard: ${sample.sizing}`) : null,
+      shift
+        ? make(
+            "p",
+            {},
+            `Moved by ${shift > 0 ? "+" : ""}${shift.toFixed(2)} bp to line up with the other samples`,
+          )
+        : null,
+      trace
+        ? this.button("Open the size standard", () => this.openStandard())
+        : null,
     );
   }
 
@@ -1727,7 +1784,11 @@ class Viewer {
     this.el.sample.blur(); // so that the shortcuts work again
     this.closeSamples();
     if (id !== sample.id)
-      this.send("go", { sample: id, marker: call ? call.marker : null });
+      this.send("go", {
+        sample: id,
+        marker: call ? call.marker : null,
+        standard: Boolean(this.data.standard),
+      });
   }
 
   closeSamples() {
@@ -1795,7 +1856,9 @@ class Viewer {
     this.listen(el.marker, "change", () =>
       this.send("go", {
         sample: this.data.sample.id,
-        marker: el.marker.value || null,
+        marker:
+          el.marker.value === STANDARD_VIEW ? null : el.marker.value || null,
+        standard: el.marker.value === STANDARD_VIEW,
       }),
     );
     this.listen(el.size, "change", () => {
@@ -1803,6 +1866,7 @@ class Viewer {
       el.size.value = "";
     });
     this.bindSamples();
+    this.bindLabels();
     this.listen(el.gain, "input", () => {
       this.gain = 2 ** Number(el.gain.value);
       this.renderGain();
@@ -1872,6 +1936,11 @@ class Viewer {
     const finish = (event) => {
       const { drag } = this;
       this.drag = null;
+      if (drag && !drag.moved && this.placing) {
+        const scan = this.nearestPeak(drag.x);
+        if (scan !== null) this.placeLabel(this.placing, scan);
+        return;
+      }
       if (!drag || this.calling || !this.data.trace.sized) return;
       if (drag.moved && this.range) {
         this.renderBottom();
@@ -2045,7 +2114,11 @@ class Viewer {
       this.clearRange();
       this.renderBottom();
       this.draw();
-    } else if (call) this.send("go", { sample: sample.id, marker: null });
+    } else if (this.placing) {
+      this.placing = null;
+      this.renderStatus();
+    } else if (call || this.data.standard)
+      this.send("go", { sample: sample.id, marker: null });
   }
 
   destroy() {
