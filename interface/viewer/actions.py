@@ -71,8 +71,12 @@ def _go(action: Mapping[str, Any]) -> None:
 
 def _step(action: Mapping[str, Any]) -> None:
     """Another sample, keeping the marker so that samples can be compared."""
-    ids = list(project().samples)
     sample_id, marker = viewed()
+    ids = [
+        i
+        for i, sample in project().samples.items()
+        if marker is None or marker in (sample.marker_results or {})
+    ]
     following = ids[(ids.index(sample_id) + int(action["by"])) % len(ids)]
     show_in_viewer(following, marker, views_standard())
 
@@ -159,6 +163,7 @@ def _genotype(action: Mapping[str, Any]) -> None:
         repeat_unit=int(action["repeat"]),
         bins=(int(action["low"]), int(action["high"])),
         read_as=action.get("readAs", "genotype"),
+        pool=project().samples[viewed()[0]].pool,
     )
     project().add_marker(marker)
     note_change()

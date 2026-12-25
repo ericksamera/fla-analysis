@@ -16,6 +16,7 @@ RETIRED = {
     "impute_missing",
     "bias_correction",
     "imputation_strategy",
+    "debug_mode",
 }
 
 

@@ -20,36 +20,47 @@ fla-call sample.fsa --markers markers.json --output result.json
 Sizes in a `.fsa` file are used if they fit its size standard. Otherwise FLAre sizes the
 file itself from GeneScan 500 LIZ, 600 LIZ or your own list of sizes.
 
+## File names
+
+Name samples `Sample_Pool`, such as `BBM-003_POOL1`. What the instrument adds behind it, like
+the well and time, does no harm. Everything before the first `_` is the sample, so files
+of one sample in several pools are joined by it. `NTC` or `Blank`, `Control` and an
+ending like `-rep2` are recognized. Markers and populations are not in file names: they
+are in the marker table and the sample list, which the project keeps for the next plate.
+
 ## How the code is organized
 
 `fla_pipeline/` does the analysis and never imports Streamlit. `interface/` is the app.
 
-| To change...                                       | Look in                        |
-| -------------------------------------------------- | ------------------------------ |
-| Settings, their defaults and allowed ranges        | `fla_pipeline/config/`         |
-| File loading, peak detection, binning, saturation  | `fla_pipeline/core/`           |
-| How peaks become a genotype, and its confidence    | `fla_pipeline/calling/`        |
-| Recognizing the size standard                      | `core/size_standard.py`        |
-| Telling dye spikes from DNA                        | `core/spikes.py`               |
-| Lining up samples whose sizes are off              | `core/sizing.py`               |
-| Which peaks a peak list holds                      | `calling/peak_list.py`         |
-| Comparing samples by shared peaks                  | `analysis/shared_peaks.py`     |
-| Reasons to send a call to review                   | `calling/doubts.py`            |
-| Where bins are and what alleles are called         | `core/ladder.py`               |
-| The order of the steps                             | `fla_pipeline/pipeline.py`     |
-| Manual review rules and history                    | `fla_pipeline/review.py`       |
-| Distances between samples and populations          | `analysis/distance.py`         |
-| Trees and branch support                           | `analysis/tree.py`             |
-| Diversity, HWE, FST                                | `fla_pipeline/analysis/`       |
-| Tables and export formats                          | `fla_pipeline/export/`         |
-| A project: calling, renaming, saving, loading      | `fla_pipeline/project.py`      |
-| A screen                                           | `interface/pages/`             |
-| The trace viewer: what it draws, and its shortcuts | `interface/viewer/viewer.js`   |
-| The size standard view                             | `interface/viewer/standard.js` |
-| What the trace viewer is given, and can change     | `payload.py`, `actions.py`     |
-| Opening, saving and exporting files                | `interface/components/`        |
-| Plots                                              | `interface/plotting/`          |
-| What the app remembers between clicks              | `interface/session.py`         |
+| To change...                                       | Look in                             |
+| -------------------------------------------------- | ----------------------------------- |
+| Settings, their defaults and allowed ranges        | `fla_pipeline/config/`              |
+| File loading, peak detection, binning, saturation  | `fla_pipeline/core/`                |
+| How peaks become a genotype, and its confidence    | `fla_pipeline/calling/`             |
+| Recognizing the size standard                      | `core/size_standard.py`             |
+| Telling dye spikes from DNA                        | `core/spikes.py`                    |
+| Lining up samples whose sizes are off              | `core/sizing.py`                    |
+| Which peaks a peak list holds                      | `calling/peak_list.py`              |
+| Comparing samples by shared peaks                  | `analysis/shared_peaks.py`          |
+| Reasons to send a call to review                   | `calling/doubts.py`                 |
+| Repeats, controls and blanks                       | `fla_pipeline/repeats.py`           |
+| Marker pools, and joining the files of a sample    | `fla_pipeline/pools.py`             |
+| The sample list and the table of all markers       | `sample_list.py`, `marker_table.py` |
+| Where bins are and what alleles are called         | `core/ladder.py`                    |
+| The order of the steps                             | `fla_pipeline/pipeline.py`          |
+| Manual review rules and history                    | `fla_pipeline/review.py`            |
+| Distances between samples and populations          | `analysis/distance.py`              |
+| Trees and branch support                           | `analysis/tree.py`                  |
+| Diversity, HWE, FST                                | `fla_pipeline/analysis/`            |
+| Tables and export formats                          | `fla_pipeline/export/`              |
+| A project: calling, renaming, saving, loading      | `fla_pipeline/project.py`           |
+| A screen                                           | `interface/pages/`                  |
+| The trace viewer: what it draws, and its shortcuts | `interface/viewer/viewer.js`        |
+| The size standard view                             | `interface/viewer/standard.js`      |
+| What the trace viewer is given, and can change     | `payload.py`, `actions.py`          |
+| Opening, saving and exporting files                | `interface/components/`             |
+| Plots                                              | `interface/plotting/`               |
+| What the app remembers between clicks              | `interface/session.py`              |
 
 The trace viewer keeps zoom, dyes and chosen peaks in the browser. Anything that changes
 the project comes back to Python as one action, such as `review` or `genotype`. There is

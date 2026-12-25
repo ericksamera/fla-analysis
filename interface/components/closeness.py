@@ -1,6 +1,5 @@
 """How close samples or populations are, as a map or a tree."""
 
-from collections import Counter
 from typing import Any
 
 import numpy as np
@@ -18,7 +17,7 @@ from fla_pipeline.analysis.tree import (
 )
 from fla_pipeline.config.distance_config import TreeMethod
 from interface.plotting.population_plots import MIN_SUPPORT, plot_pcoa, plot_tree
-from interface.session import open_traces, project, worked_out
+from interface.session import open_traces, project, sample_labels, worked_out
 
 MAP, TREE = "Map", "Tree"
 METHODS: dict[TreeMethod, str] = {"nj": "Neighbor joining", "upgma": "UPGMA"}
@@ -54,13 +53,6 @@ def tree_method(key: str) -> str:
     return config.tree_method
 
 
-def sample_labels(sample_ids: list[str]) -> dict[str, str]:
-    """Sample names, with the ID added where two are the same."""
-    names = {sid: project().samples[sid].name for sid in sample_ids}
-    used = Counter(names.values())
-    return {s: n if used[n] == 1 else f"{n} ({s})" for s, n in names.items()}
-
-
 def named(matrix: pd.DataFrame, labels: dict[str, str]) -> pd.DataFrame:
     return matrix.rename(index=labels, columns=labels)
 
@@ -77,7 +69,8 @@ def show_closeness(
     matrix = distances.matrix
     if of_samples:
         labels = sample_labels(names)
-        groups = {sid: project().samples[sid].population for sid in names}
+        populations = project().joined().populations
+        groups = {sid: populations[sid] for sid in names}
     else:
         labels = groups = {name: name for name in names}
     if not np.isfinite(matrix.to_numpy()).all():

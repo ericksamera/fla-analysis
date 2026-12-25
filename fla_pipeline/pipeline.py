@@ -12,13 +12,21 @@ from fla_pipeline.calling.peak_list import call_peak_list
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.fsa_loader import load_fsa
 from fla_pipeline.core.ladder import learn_ladder, sizes_for_ladder
-from fla_pipeline.core.peak_binner import SPLIT_DISTANCE, bin_peaks, name_peaks
+from fla_pipeline.core.peak_binner import (
+    SPLIT_DISTANCE,
+    bin_offset,
+    bin_peaks,
+    full_length,
+    name_peaks,
+)
 from fla_pipeline.core.peak_detector import DetectedPeaks, detect_peaks
 from fla_pipeline.core.sizing import settle, shift_onto_bins
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak, RemovedPeak
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
+from fla_pipeline.pools import markers_in
+from fla_pipeline.repeats import check_known
 from fla_pipeline.review import carry_over_reviews
 
 # Raise this when the same trace can give a different genotype than before, so that
@@ -67,20 +75,25 @@ def call_marker(
 
 
 def call_traces(
-    traces: list[Trace], config: GlobalConfig, markers: list[MarkerConfig]
+    traces: list[Trace],
+    config: GlobalConfig,
+    markers: list[MarkerConfig],
+    pools: list[str] | None = None,
 ) -> tuple[list[MarkerConfig], list[tuple[DetectedPeaks, dict[str, GenotypeResult]]]]:
     """Call every marker in every trace. Also returns the markers with their bins.
 
     Bins are learned from all traces first, so the same allele gets the same name in
-    each. Traces whose sizes are off are moved into line with the others.
+    each. Traces whose sizes are off are moved into line with the others. Each trace is
+    only checked for the markers in its pool.
     """
+    pools = pools or [""] * len(traces)
     found = [find_peaks(trace, config) for trace in traces]
-    markers, shifts = align(found, config, markers)
+    markers, shifts = align(found, config, markers, pools)
     called = []
-    for trace, measured, shift in zip(traces, found, shifts):
+    for trace, measured, shift, pool in zip(traces, found, shifts, pools):
         trace.shift_sizes(shift)
         peaks = measured.moved(shift)
-        genotypes = call_markers(peaks, config, markers)
+        genotypes = call_markers(peaks, config, markers_in(markers, pool))
         if shift:
             for genotype in genotypes.values():
                 genotype.qc_flags.append(
@@ -95,21 +108,32 @@ def call_traces(
 
 
 def align(
-    found: list[DetectedPeaks], config: GlobalConfig, markers: list[MarkerConfig]
+    found: list[DetectedPeaks],
+    config: GlobalConfig,
+    markers: list[MarkerConfig],
+    pools: list[str],
 ) -> tuple[list[MarkerConfig], list[float]]:
     """Fit the bins to the samples and the samples to the bins, until both settle."""
     shifts = [0.0] * len(found)
-    fixed = any(m.active_ladder and m.active_ladder.fixed for m in markers)
     for _ in range(MOST_ALIGNMENT_ROUNDS):
         moved = [f.moved(shift).peaks for f, shift in zip(found, shifts)]
-        markers = learn_ladders(markers, moved, config)
-        offsets = [bin_offsets(f.peaks, config, markers) for f in found]
-        previous, shifts = shifts, settle(list(map(shift_onto_bins, offsets)), fixed)
+        markers = learn_ladders(markers, moved, config, pools)
+        previous, shifts = shifts, list(shifts)
+        # Pools share no bins, so each settles by itself.
+        for pool in set(pools):
+            own = markers_in(markers, pool)
+            fixed = any(m.active_ladder and m.active_ladder.fixed for m in own)
+            files = [i for i, name in enumerate(pools) if name == pool]
+            moves = [
+                shift_onto_bins(bin_offsets(found[i].peaks, config, own)) for i in files
+            ]
+            for i, shift in zip(files, settle(moves, fixed)):
+                shifts[i] = shift
         if shifts == previous:
             break
     else:
         moved = [f.moved(shift).peaks for f, shift in zip(found, shifts)]
-        markers = learn_ladders(markers, moved, config)
+        markers = learn_ladders(markers, moved, config, pools)
     return markers, shifts
 
 
@@ -131,8 +155,7 @@ def bin_offsets(
             if not any(0 < abs(size - other) < SPLIT_DISTANCE for other in sizes)
         ]
         if sizes:
-            found = [marker.active_ladder.bin_of(size)[1] for size in sizes]
-            offsets.append(float(np.median(found)))
+            offsets.append(float(np.median([bin_offset(s, marker) for s in sizes])))
     return offsets
 
 
@@ -146,15 +169,21 @@ def learn_ladders(
     markers: list[MarkerConfig],
     samples: list[dict[str, list[Peak]]],
     config: GlobalConfig,
+    pools: list[str],
 ) -> list[MarkerConfig]:
     """Copies of the markers, with bins fitted to the peaks of all samples."""
     learned = []
     for marker in markers:
         cfg = GlobalConfig(**marker.merged_with_global(config))
-        sizes = [
-            size
-            for peaks in samples
-            for size in sizes_for_ladder(own_peaks(peaks, marker, markers), marker, cfg)
+        own = [
+            own_peaks(peaks, marker, markers_in(markers, pool))
+            for peaks, pool in zip(samples, pools)
+            if marker.pool in ("", pool)
+        ]
+        # Only a split peak shows which of its halves has the full length.
+        halves = [full_length(p, marker, cfg) for p in own if marker.reads_longer]
+        sizes = [size for size in halves if size is not None] or [
+            size for peaks in own for size in sizes_for_ladder(peaks, marker, cfg)
         ]
         learned.append(
             marker.model_copy(update={"ladder": learn_ladder(sizes, marker)})
@@ -218,7 +247,10 @@ def process_samples(
         if sample.trace is None:
             sample.trace = load_fsa(sample.file_path)
         traces.append(sample.trace)
-    markers, called = call_traces(traces, config, markers)
+    markers, called = call_traces(
+        traces, config, markers, [sample.pool for sample in samples]
+    )
+    check_known(samples, [genotypes for _, genotypes in called])
     for sample, (peaks, genotypes) in zip(samples, called):
         carry_over_reviews(sample.marker_results, genotypes)
         store_peaks(sample, peaks)
@@ -227,9 +259,12 @@ def process_samples(
 
 
 def run_pipeline(
-    file_path: str, config: GlobalConfig, markers: list[MarkerConfig]
+    file_path: str, config: GlobalConfig, markers: list[MarkerConfig], pool: str = ""
 ) -> dict[str, Any]:
     """Analyze a file and return JSON-ready results for the command line."""
+    if pool:
+        markers = markers_in(markers, pool)
+    markers = [m.model_copy(update={"pool": ""}) for m in markers]
     trace = load_fsa(file_path)
     _, [(found, genotypes)] = call_traces([trace], config, markers)
     return {

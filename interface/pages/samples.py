@@ -1,16 +1,23 @@
 """Every sample and genotype at once, and what to do next."""
 
+from collections import Counter
+
 import pandas as pd
 import streamlit as st
 
 from fla_pipeline import review
 from fla_pipeline.models.call import short_text
+from fla_pipeline.models.sample import KINDS, SAMPLE
+from fla_pipeline.repeats import Role, role_text, settle_repeats, suggest_roles
+from interface.components.known_samples import known_samples_section
+from interface.components.tables import sample_list_dialog, some_names
 from interface.session import (
     note_change,
     open_traces,
     project,
     recall,
     review_threshold,
+    sample_labels,
     samples_to_size,
 )
 from interface.viewer.actions import queue
@@ -24,6 +31,7 @@ STATUS_STYLE = {
     review.ACCEPTED: ("✓ ", ""),
     review.EDITED: ("✎ ", ""),
     review.NO_CALL: ("– ", ""),
+    review.EMPTY: ("", "color: #6b7280"),
 }
 ALL, TO_CHECK, GOOD = "All", "To check", "Good"
 STATUS_COLOR = {
@@ -62,6 +70,99 @@ def next_card(waiting: list[tuple[str, str]]) -> None:
             st.markdown("**Next** · Every call is good or reviewed.", width="stretch")
             if st.button("See the results", type="primary"):
                 st.switch_page("interface/pages/results.py")
+
+
+def roles_card() -> None:
+    """Offer to fill in repeats, controls and blanks if the names point to them."""
+    if st.session_state.get("roles_dismissed"):
+        return
+    suggested = suggest_roles(project().samples, project().pools)
+    if not suggested:
+        return
+    samples = project().samples
+    counts = Counter(
+        "repeat" if role.repeat_of else role.kind.lower()
+        for i, role in suggested.items()
+        if (role.kind, role.repeat_of) != (samples[i].kind, samples[i].repeat_of)
+    )
+    pools = {r.pool for i, r in suggested.items() if r.pool != samples[i].pool}
+    if pools:
+        counts["pool"] = len(pools)
+    names = " and ".join(plural(n, kind) for kind, n in sorted(counts.items()))
+    with st.container(border=True, horizontal=True, vertical_alignment="center"):
+        st.markdown(
+            f"**File names** · These look like {names}. Check them, so that each "
+            "file is used for what it is.",
+            width="stretch",
+        )
+        if st.button("Look at them"):
+            edit_dialog(suggested)
+        if st.button("Not now"):
+            st.session_state["roles_dismissed"] = True
+            st.rerun()
+
+
+def pools_card() -> None:
+    """What does not fit together yet. Nothing is shown if all of it does."""
+    if not project().pools:
+        return
+    samples, joined = project().samples, project().joined()
+    problems = []
+    without = [s.name for s in samples.values() if not s.pool]
+    if without and any(m.pool for m in project().markers):
+        problems.append(
+            f"No pool, so most markers are not looked for: {some_names(without)}"
+        )
+    for pool in project().pools:
+        missing = [
+            samples[i].name for i, gone in joined.missing.items() if pool in gone
+        ]
+        if missing:
+            problems.append(f"No file in {pool}: {some_names(missing)}")
+    if joined.unclear:
+        problems.append(
+            f"Not joined, because a pool has several files with the same name: "
+            f"{some_names(joined.unclear)}. Say which are repeats, or rename them"
+        )
+    if joined.differing:
+        problems.append(
+            f"Files in different populations: {some_names(joined.differing)}. The "
+            "first one counts"
+        )
+    suggested = project().suggest_marker_pools()
+    # Their peaks can't tell if markers of two pools share a dye and range.
+    unsure = [
+        m.marker for m in project().markers if not m.pool and m.marker not in suggested
+    ]
+    if unsure and len({s.pool for s in samples.values() if s.pool}) > 1:
+        problems.append(
+            f"Looked for in every file: {some_names(unsure)}. If they are in one pool, "
+            "choose it in Markers"
+        )
+    if not problems and not suggested:
+        return
+    with st.container(border=True):
+        st.markdown("**Pools**" + "".join(f"\n- {problem}." for problem in problems))
+        if suggested:
+            by_pool = {
+                pool: [name for name, p in suggested.items() if p == pool]
+                for pool in sorted(set(suggested.values()))
+            }
+            text = "; ".join(
+                f"{some_names(names)} in {pool}" for pool, names in by_pool.items()
+            )
+            with st.container(horizontal=True, vertical_alignment="center"):
+                st.markdown(
+                    f"Going by their peaks, these markers belong to one pool: {text}. "
+                    "They are looked for in every file until you say so.",
+                    width="stretch",
+                )
+                if st.button("Use these pools", type="primary"):
+                    for marker in project().markers:
+                        marker.pool = suggested.get(marker.marker, marker.pool)
+                    note_change()
+                    recall()
+                    st.rerun()
 
 
 def sizing_card() -> None:
@@ -118,10 +219,15 @@ def open_cell(key: str, sample_ids: list[str]) -> None:
 def samples_table(sample_ids: list[str], statuses: dict[str, str]) -> None:
     samples = project().samples
     markers = [m.marker for m in project().markers]
+    roles = {s: role_text(s, samples) for s in samples}
     rows, styles = [], []
     for sample_id in sample_ids:
         sample = samples[sample_id]
         row = {"Sample": sample.name, "Population": sample.population}
+        if project().pools:
+            row["Pool"] = sample.pool
+        if any(roles.values()):
+            row["Role"] = roles[sample_id]
         style = dict.fromkeys(row, "")
         if markers:
             row["Status"] = statuses[sample_id]
@@ -138,7 +244,9 @@ def samples_table(sample_ids: list[str], statuses: dict[str, str]) -> None:
                 continue
             status = review.call_status(result, review_threshold())
             symbol, style[marker] = STATUS_STYLE[status]
-            row[marker] = symbol + short_text(result)
+            row[marker] = symbol + short_text(
+                result, "empty" if status == review.EMPTY else "no call"
+            )
         rows.append(row)
         styles.append(style)
     style_df = pd.DataFrame(styles)
@@ -163,38 +271,78 @@ def samples_table(sample_ids: list[str], statuses: dict[str, str]) -> None:
 
 def save_samples(edited: pd.DataFrame) -> None:
     samples = project().samples
-    kept = {}
-    for (sample_id, sample), row in zip(samples.items(), edited.to_dict("records")):
+    ids = {label: sample_id for sample_id, label in sample_labels(samples).items()}
+    before = [(s.kind, s.repeat_of, s.pool) for s in samples.values()]
+    removed = set()
+    for sample_id, row in zip(edited.index, edited.to_dict("records")):
+        sample = samples[sample_id]
         for field in ("Sample Name", "Population"):
             if isinstance(row[field], str) and row[field].strip():
                 sample.metadata[field] = row[field].strip()
-        if not row["Remove"]:
-            kept[sample_id] = sample
+        sample.kind = row["Kind"] or SAMPLE
+        sample.pool = row["Pool"].strip() if isinstance(row["Pool"], str) else ""
+        sample.repeat_of = ids.get(row["Repeat of"] or "", "")
+        if row["Remove"]:
+            removed.add(sample_id)
+    settle_repeats(samples)
     note_change()
-    if len(kept) < len(samples):
-        project().samples = kept
+    after = [(s.kind, s.repeat_of, s.pool) for s in samples.values()]
+    if removed or before != after:
+        project().samples = {i: s for i, s in samples.items() if i not in removed}
         recall()
 
 
 @st.dialog("Edit samples", width="large")
-def edit_dialog() -> None:
+def edit_dialog(suggested: dict[str, Role] | None = None) -> None:
+    suggested = suggested or {}
+    samples = project().samples
+    labels = sample_labels(samples)
+    # What was filled in comes first, so that it can be checked.
+    rows = {i: samples[i] for i in sorted(samples, key=lambda i: i not in suggested)}
     st.caption(
         "Type any population name. Copy and paste works across cells, also from a "
-        "spreadsheet."
+        "spreadsheet. Repeats, controls and blanks check the other samples, and don't "
+        "count in results. Files with the same sample name in different pools are "
+        "joined."
     )
+    if suggested:
+        st.info(
+            f"{plural(len(suggested), 'sample')} filled in from the names, at the "
+            "top of the table. Nothing changes until you save."
+        )
     edited = st.data_editor(
         pd.DataFrame(
             [
                 {
                     "File": f"{sample_id}.fsa",
-                    "Sample Name": sample.name,
+                    "Sample Name": role.name,
                     "Population": sample.population,
+                    "Pool": role.pool,
+                    "Kind": role.kind,
+                    "Repeat of": labels.get(role.repeat_of),
                     "Remove": False,
                 }
-                for sample_id, sample in project().samples.items()
-            ]
+                for sample_id, sample in rows.items()
+                for role in [
+                    suggested.get(
+                        sample_id,
+                        Role(sample.kind, sample.repeat_of, sample.pool, sample.name),
+                    )
+                ]
+            ],
+            index=list(rows),
         ),
         disabled=["File"],
+        column_config={
+            "Pool": st.column_config.TextColumn(
+                help="The set of markers in the tube. Leave empty without pools."
+            ),
+            "Kind": st.column_config.SelectboxColumn(options=KINDS, required=True),
+            "Repeat of": st.column_config.SelectboxColumn(
+                options=list(labels.values()),
+                help="The first run of the same sample, if this one is a repeat",
+            ),
+        },
         width="stretch",
         hide_index=True,
         num_rows="fixed",
@@ -240,12 +388,17 @@ def run() -> None:
     waiting = queue()
     st.subheader("This session")
     parts = [plural(len(samples), "sample")]
+    if project().pools:
+        count = len(set(project().joined().first.values()))
+        parts = [plural(count, "sample"), plural(len(samples), "file")]
     if project().markers:
         parts.append(plural(len(project().markers), "marker"))
         parts.append(plural(len(project().calls()), "call"))
     st.caption(" · ".join(parts))
     sizing_card()
     next_card(waiting)
+    roles_card()
+    pools_card()
     changed_calls()
 
     open_samples = {sample_id for sample_id, _ in waiting}
@@ -256,12 +409,15 @@ def run() -> None:
             sample_ids = filtered(statuses)
         st.space("stretch")
         review_settings()
+        if st.button("Sample list...", icon=":material/list_alt:"):
+            sample_list_dialog()
         if st.button("Edit samples...", icon=":material/edit:"):
             edit_dialog()
     if sample_ids:
         samples_table(sample_ids, statuses)
     else:
         st.info("No samples to show here.")
+    known_samples_section()
 
 
 run()

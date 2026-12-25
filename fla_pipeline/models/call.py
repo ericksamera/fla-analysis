@@ -12,6 +12,8 @@ class Call:
     population: str
     marker: str
     result: GenotypeResult
+    # Why the sample does not count in results, such as "Blank". Empty if it does.
+    role: str = ""
 
     @property
     def alleles(self) -> list[int]:

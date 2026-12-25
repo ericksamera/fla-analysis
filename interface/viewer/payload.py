@@ -20,8 +20,9 @@ from fla_pipeline.core.size_standard import (
 from fla_pipeline.export.tables import markers_at
 from fla_pipeline.models.call import genotype_text, short_text
 from fla_pipeline.models.peak import SPIKE, TOO_NARROW
-from fla_pipeline.models.sample import Sample
+from fla_pipeline.models.sample import Sample, sample_labels
 from fla_pipeline.models.trace import Trace
+from fla_pipeline.pools import markers_in
 from fla_pipeline.project import Project
 from interface.colors import DYES
 
@@ -38,6 +39,7 @@ def viewer_payload(
 ) -> dict[str, Any]:
     sample = project.samples[sample_id]
     marker = next((m for m in project.markers if m.marker == marker_name), None)
+    own = markers_in(project.markers, sample.pool)
     return {
         "sample": _sample(project, sample_id),
         "samples": _sample_list(project, marker, waiting),
@@ -49,20 +51,21 @@ def viewer_payload(
                 "size": peak.position,
                 "height": round(peak.intensity),
                 "saturated": peak.saturated,
-                "marker": markers_at(peak.position, dye, project.markers),
+                "marker": markers_at(peak.position, dye, own),
             }
             for dye, peaks in (sample.peaks or {}).items()
             if dye != "LIZ"
             for peak in peaks
         ],
-        # Peak sizes of every sample, to suggest a repeat length.
+        # Peak sizes of every sample in this pool, to suggest a repeat length.
         "pool": [
             {dye: [p.position for p in found] for dye, found in (s.peaks or {}).items()}
             for s in project.samples.values()
+            if s.pool == sample.pool
         ],
         "minHeight": project.config.min_peak_height,
         "ploidy": 1 if project.config.ploidy == 1 else 2,
-        "markers": [_marker_row(sample, m, threshold) for m in project.markers],
+        "markers": [_marker_row(sample, m, threshold) for m in own],
         "call": _call(project, sample, marker, threshold) if marker else None,
         "others": _others(project, sample_id, marker, threshold) if marker else [],
         "toCheck": len(waiting),
@@ -76,8 +79,11 @@ def _sample(project: Project, sample_id: str) -> dict[str, Any]:
     sizing = sample.trace.sizing if sample.trace else None
     return {
         "id": sample_id,
-        "name": sample.name,
+        "name": sample_labels(project.samples)[sample_id],
         "file": f"{sample_id}.fsa",
+        "pool": sample.pool,
+        "well": sample.trace.well if sample.trace else "",
+        "plate": sample.trace.plate if sample.trace else "",
         "population": sample.population,
         "place": f"{ids.index(sample_id) + 1} of {len(ids)}",
         "sizing": f"{sizing.standard}: {sizing.summary}" if sizing else "",
@@ -90,6 +96,7 @@ def standard_payload(
     project: Project, sample_id: str, draft: Sizing | None
 ) -> dict[str, Any]:
     """The size standard of one sample, with a label on each of its peaks."""
+    labels = sample_labels(project.samples)
     trace = project.samples[sample_id].trace
     peaks = peaks_of_standard(trace, project.config)
     sizing = draft or sizing_of(trace, project.config)
@@ -97,7 +104,7 @@ def standard_payload(
     signal = trace.channels.get(STANDARD_DYE, np.zeros(0)) if trace else np.zeros(0)
     return {
         "sample": _sample(project, sample_id),
-        "samples": [_sizing_row(i, s) for i, s in project.samples.items()],
+        "samples": [_sizing_row(i, s, labels[i]) for i, s in project.samples.items()],
         "trace": (
             {
                 "sized": False,
@@ -114,7 +121,7 @@ def standard_payload(
         "ploidy": 2,
         "markers": [
             {"name": m.marker, "dye": m.channel, "low": m.bins[0], "high": m.bins[1]}
-            for m in project.markers
+            for m in markers_in(project.markers, project.samples[sample_id].pool)
         ],
         "call": None,
         "others": [],
@@ -145,11 +152,11 @@ def _finite(value: float | None) -> float | None:
     return round(value, 2) if value is not None and np.isfinite(value) else None
 
 
-def _sizing_row(sample_id: str, sample: Sample) -> dict[str, Any]:
+def _sizing_row(sample_id: str, sample: Sample, label: str) -> dict[str, Any]:
     sizing = sample.trace.sizing if sample.trace else None
     return {
         "id": sample_id,
-        "name": sample.name,
+        "name": label,
         "note": "Check sizing" if sizing and sizing.problem else "",
         "toCheck": bool(sizing and sizing.problem),
         "sizing": (sizing.problem or sizing.summary) if sizing else "Not checked yet",
@@ -175,6 +182,7 @@ def _sample_list(
 ) -> list[dict[str, Any]]:
     """The sample dropdown. Each note says what there is to see in that sample."""
     counts = Counter(s for s, name in waiting if not marker or name == marker.marker)
+    labels = sample_labels(project.samples)
     rows = []
     for sample_id, sample in project.samples.items():
         result = (sample.marker_results or {}).get(marker.marker) if marker else None
@@ -182,6 +190,8 @@ def _sample_list(
         peaks = sum(len(p) for dye, p in found if dye != "LIZ")
         if result:
             note = short_text(result)
+        elif marker and marker.pool not in ("", sample.pool):
+            note = "other pool"
         elif counts[sample_id]:
             note = f"{counts[sample_id]} to check"
         else:
@@ -189,7 +199,7 @@ def _sample_list(
         rows.append(
             {
                 "id": sample_id,
-                "name": sample.name,
+                "name": labels[sample_id],
                 "note": note,
                 "toCheck": bool(counts[sample_id]),
             }

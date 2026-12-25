@@ -4,6 +4,7 @@ from fla_pipeline import review
 from fla_pipeline.config import MarkerConfig
 from fla_pipeline.models.call import Call, genotype_text
 from fla_pipeline.models.sample import Sample
+from fla_pipeline.pools import markers_in
 
 
 def review_table(
@@ -19,6 +20,7 @@ def review_table(
                 "Sample ID": call.sample_id,
                 "Sample Name": call.sample_name,
                 "Population": call.population,
+                "Role": call.role,
                 "Marker": call.marker,
                 "Genotype": genotype_text(result.alleles, ""),
                 "Status": review.call_status(result, threshold),
@@ -55,7 +57,7 @@ def peak_table(samples: list[Sample], markers: list[MarkerConfig]) -> pd.DataFra
             "Size Shift (bp)": sample.trace.size_shift if sample.trace else 0.0,
             "Height": round(peak.intensity),
             "Saturated": peak.saturated,
-            "Marker": markers_at(peak.position, dye, markers),
+            "Marker": markers_at(peak.position, dye, markers_in(markers, sample.pool)),
         }
         for sample in samples
         for dye, peaks in (sample.peaks or {}).items()

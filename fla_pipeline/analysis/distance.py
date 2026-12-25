@@ -7,7 +7,7 @@ resampling the markers.
 import itertools
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -31,6 +31,7 @@ class Distances:
     # Distances if each marker counts this many times. A pair is empty or infinite if
     # it can't be compared.
     weighted: Callable[[np.ndarray], np.ndarray]
+    left_out: list[str] = field(default_factory=list)  # with too few markers
 
     @property
     def matrix(self) -> pd.DataFrame:
@@ -68,20 +69,35 @@ SAMPLE_METRICS: dict[str, Callable[[list[int], list[int], float], float]] = {
 
 
 def sample_distances(
-    calls: list[Call], markers: list[MarkerConfig], config: DistanceConfig
+    calls: list[Call],
+    markers: list[MarkerConfig],
+    config: DistanceConfig,
+    min_share: float = 0,
 ) -> Distances:
     """Distances averaged over markers, between samples with any usable genotype.
 
-    Samples without a marker in common are placed at the largest distance, 1.
+    Samples without a marker in common are placed at the largest distance, 1. Those with
+    less than `min_share` of the markers are left out.
     """
     usable = [call for call in calls if is_usable(call.result, config)]
+    needed = config.min_sample_count if config.marker_exclusion_enabled else 1
+    genotyped = Counter(call.marker for call in usable)
+    counted = {m.marker for m in markers if genotyped[m.marker] >= max(1, needed)}
+    per_sample = Counter(call.sample_id for call in usable if call.marker in counted)
+    left_out = sorted(
+        {
+            call.sample_id
+            for call in usable
+            if per_sample[call.sample_id] < min_share * len(counted)
+        }
+    )
+    usable = [call for call in usable if call.sample_id not in left_out]
     samples = sorted({call.sample_id for call in usable})
     place = {sample: i for i, sample in enumerate(samples)}
     metric = SAMPLE_METRICS[config.metric]
     names, values, known = [], [], []
     for marker in sorted(markers, key=lambda m: m.marker):
         found = {place[c.sample_id]: c for c in usable if c.marker == marker.marker}
-        needed = config.min_sample_count if config.marker_exclusion_enabled else 1
         if len(found) < max(1, needed):
             continue
         # Many samples share a genotype, so each distinct pair is compared once.
@@ -112,7 +128,7 @@ def sample_distances(
         np.fill_diagonal(mean, 0)
         return mean
 
-    return Distances(samples, names, weighted)
+    return Distances(samples, names, weighted, left_out)
 
 
 # --- Between populations ---

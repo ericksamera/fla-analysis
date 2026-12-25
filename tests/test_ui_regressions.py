@@ -2,6 +2,7 @@
 
 import json
 import runpy
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from helpers import (
+    APP,
     button,
     make_marker,
     open_page,
@@ -188,8 +190,12 @@ def test_editing_samples_keeps_names_and_removes_marked_ones() -> None:
         {
             "Sample Name": ["Leaf", "b"],
             "Population": ["North", None],
+            "Pool": ["", None],
+            "Kind": ["Sample", "Sample"],
+            "Repeat of": [None, None],
             "Remove": [False, True],
-        }
+        },
+        index=["a", "b"],
     )
     state: dict[str, Any] = {"project": project}
     with patch.object(session.st, "session_state", state):
@@ -270,3 +276,14 @@ def test_clearing_the_session_returns_to_the_start_page() -> None:
     assert not app.exception
     assert not project_in(app).samples
     assert app.title[0].value == "FLAre"
+
+
+def test_an_old_streamlit_is_explained(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("streamlit.__version__", "1.55.0")
+    app = AppTest.from_file(APP).run()
+
+    assert not app.exception
+    assert "needs Streamlit 1.68 or newer, and this is 1.55.0" in shown(app.error)
+    assert '"streamlit>=1.68"' in (
+        Path(APP).with_name("pyproject.toml").read_text(encoding="utf-8")
+    )

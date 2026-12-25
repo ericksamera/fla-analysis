@@ -79,6 +79,8 @@ def add_files(files: Sequence[Any]) -> list[str]:
     added = set(project().samples) - before
     if added:
         note_change()
+        project().use_sample_list(only=added)
+        st.session_state.pop("roles_dismissed", None)  # new names to look at
     # A project may have been saved before anything was called.
     if added or not project().called_samples:
         recall()

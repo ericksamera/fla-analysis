@@ -6,6 +6,9 @@ from typing import Any
 DOUBTFUL = 0.6
 # In `metadata`: how many peaks could be alleles, if that is more than possible.
 TOO_MANY = "too_many_peaks"
+BLANK_IS_EMPTY = (
+    "blank_is_empty"  # in `metadata`: a blank without peaks, as it should be
+)
 PEAK_LIST = "peak list"  # the `strategy` of a marker that lists its peaks
 
 

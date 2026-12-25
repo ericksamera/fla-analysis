@@ -26,6 +26,9 @@ def main() -> None:
     parser.add_argument(
         "--markers", type=Path, required=True, help="Path to marker config (JSON)"
     )
+    parser.add_argument(
+        "--pool", default="", help="Only call markers of this pool (default: all)"
+    )
     parser.add_argument("--output", type=Path, help="Write results here as JSON")
     args = parser.parse_args()
 
@@ -40,7 +43,7 @@ def main() -> None:
     except ValidationError as error:
         parser.error(f"{args.markers} has unusable markers:\n{explain(error)}")
 
-    output = run_pipeline(str(args.file), GlobalConfig(), markers)
+    output = run_pipeline(str(args.file), GlobalConfig(), markers, args.pool)
     if not output["fsa_data"]["smap"]:
         print(
             f"[WARNING] {args.file} could not be sized, so nothing can be called. "

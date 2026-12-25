@@ -1228,6 +1228,14 @@ class Viewer {
       { class: "fl-text" },
       make("p", {}, `File: ${sample.file}`),
       make("p", {}, `Population: ${sample.population}`),
+      sample.pool ? make("p", {}, `Pool: ${sample.pool}`) : null,
+      sample.well
+        ? make(
+            "p",
+            {},
+            `Well: ${sample.well}${sample.plate ? `, ${sample.plate}` : ""}`,
+          )
+        : null,
       make("p", {}, sizes),
       sample.sizing ? make("p", {}, `Size standard: ${sample.sizing}`) : null,
       shift

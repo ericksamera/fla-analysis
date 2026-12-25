@@ -6,12 +6,15 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from fla_pipeline.analysis.alleles import allele_summary, marker_peaks
+from fla_pipeline.analysis.alleles import allele_summary, marker_peaks, split_samples
 from fla_pipeline.analysis.shared_peaks import presence_table, shared_peaks
 from fla_pipeline.calling.peak_list import SMALLEST_SHARE
 from fla_pipeline.config import Ladder, MarkerConfig
+from fla_pipeline.config.marker_config import SplitPeaks
+from fla_pipeline.marker_table import overlapping
 from interface.colors import MARKER_DYES
 from interface.components.files import add_files_dialog
+from interface.components.tables import marker_table_dialog
 from interface.plotting.bin_plot import make_bin_figure
 from interface.session import (
     note_change,
@@ -20,6 +23,7 @@ from interface.session import (
     read_marker_as,
     recall,
     review_threshold,
+    sample_labels,
     set_ploidy,
 )
 
@@ -124,6 +128,27 @@ def edit_marker(marker: MarkerConfig) -> None:
         st.rerun()
 
 
+def edit_pool(marker: MarkerConfig) -> None:
+    """Which files the marker is looked for in. Only shown if there are pools."""
+    pools = ["", *project().pools]
+    if len(pools) == 1:
+        return
+    pool = st.selectbox(
+        "Pool",
+        pools,
+        index=pools.index(marker.pool),
+        format_func=lambda name: name or "All files",
+        key=f"pool_{marker.marker_uid}_{'_'.join(pools)}",
+        width=180,
+        help="The marker is only looked for in files of this pool. Files get their "
+        "pool in Edit samples.",
+    )
+    if pool != marker.pool:
+        marker.pool = pool
+        changed()
+        st.rerun()
+
+
 def edit_reading(marker: MarkerConfig) -> None:
     """Choose between a genotype and a peak list."""
     names = {"genotype": "Genotype", "peaks": "Peak list"}
@@ -152,6 +177,7 @@ def edit_reading(marker: MarkerConfig) -> None:
                 marker.most_alleles = most or None
                 changed()
                 st.rerun()
+        edit_pool(marker)
     if chosen and chosen != marker.read_as:
         read_marker_as(marker, chosen)
         st.rerun()
@@ -167,6 +193,48 @@ def edit_reading(marker: MarkerConfig) -> None:
             if st.button("Switch to a peak list", type="primary"):
                 read_marker_as(marker, "peaks")
                 st.rerun()
+
+
+SPLIT_CHOICES: dict[SplitPeaks, tuple[str, str]] = {
+    "check": ("Ask each time", "The taller peak is used, and the call goes to review."),
+    "longer": (
+        "One allele, named by the longer peak",
+        "Suits most markers. Every sample is read the same way.",
+    ),
+    "separate": ("Two separate alleles", "Only if repeated samples show it is real."),
+}
+
+
+def edit_split_peaks(marker: MarkerConfig) -> None:
+    """How to read two peaks 1 bp apart. Only shown if there are any."""
+    if (marker.repeat_unit or 1) < 2:
+        return
+    count = split_samples(project(), marker)
+    if not count and marker.split_peaks == "check":
+        return
+    with st.container(border=True):
+        st.markdown(
+            f"**Peaks 1 bp apart in {count} sample{'' if count == 1 else 's'}** · PCR "
+            "often adds one extra base to some copies, which splits one allele into "
+            "two peaks. Choose once, so that every sample is read the same way."
+        )
+        chosen = st.radio(
+            "Peaks 1 bp apart",
+            list(SPLIT_CHOICES),
+            index=list(SPLIT_CHOICES).index(marker.split_peaks),
+            format_func=lambda name: SPLIT_CHOICES[name][0],
+            captions=[about for _, about in SPLIT_CHOICES.values()],
+            horizontal=True,
+            key=f"split_{marker.marker_uid}",
+            label_visibility="collapsed",
+        )
+    if chosen != marker.split_peaks:
+        marker.split_peaks = chosen
+        # Bins may have been on the shorter peaks. Those set by hand stay.
+        if marker.ladder and not marker.ladder.fixed:
+            marker.ladder = None
+        changed()
+        st.rerun()
 
 
 PRESENT, UNSURE, ABSENT = "●", "?", "–"
@@ -189,8 +257,7 @@ def peak_list_section(marker: MarkerConfig) -> None:
     if table.empty:
         st.info("No peaks in this range yet.")
         return
-    samples = project().samples
-    names = [samples[s].name for s in table.index]
+    names = list(sample_labels(table.index).values())
     alleles = [column[1] for column in table.columns.tolist()]
     table.columns = pd.Index(list(map(str, alleles)))
     shown = table.map(lambda v: UNSURE if pd.isna(v) else PRESENT if v else ABSENT)
@@ -224,7 +291,9 @@ def peak_list_section(marker: MarkerConfig) -> None:
     )
     if len(table) > 1:
         st.markdown("**Shared peaks**")
-        columns = {s: st.column_config.Column(samples[s].name) for s in table.index}
+        columns = {
+            s: st.column_config.Column(name) for s, name in zip(table.index, names)
+        }
         shares.insert(0, "Sample", names)
         st.dataframe(
             shares.style.format("{:.0f}%", subset=list(table.index), na_rep="–").map(
@@ -338,6 +407,41 @@ def between_bins(summary: pd.DataFrame) -> None:
         )
 
 
+def pools_overview() -> None:
+    """Which markers are in each tube, and which of them can't be told apart."""
+    markers, samples = project().markers, project().samples.values()
+    clashes = overlapping(markers)
+    if clashes:
+        pairs = ", ".join(f"{one} and {other}" for one, other in clashes)
+        st.warning(
+            f"Same dye and overlapping sizes in one tube: {pairs}. Peaks in both "
+            "ranges can't be told apart. Change a range, or give them their own pool."
+        )
+    if not project().pools:
+        return
+    rows = []
+    for pool in [*project().pools, ""]:
+        names = [m.marker for m in markers if m.pool == pool]
+        files = sum(s.pool == pool for s in samples)
+        if pool or names or files:
+            rows.append(
+                {
+                    "Pool": pool or "No pool",
+                    "Markers": ", ".join(names) or "None yet",
+                    "Files": files,
+                }
+            )
+    st.dataframe(
+        pd.DataFrame(rows),
+        hide_index=True,
+        column_config={
+            "Pool": st.column_config.TextColumn(width="small"),
+            "Markers": st.column_config.TextColumn(width="large"),
+            "Files": st.column_config.NumberColumn(width="small"),
+        },
+    )
+
+
 def calling_settings() -> None:
     config = project().config
     with st.popover("Calling settings", icon=":material/tune:"):
@@ -388,6 +492,8 @@ def run() -> None:
             changed()
             st.rerun()
         st.space("stretch")
+        if st.button("All markers...", icon=":material/table:"):
+            marker_table_dialog()
         calling_settings()
         if st.button("Load list", icon=":material/upload_file:"):
             add_files_dialog()
@@ -409,8 +515,11 @@ def run() -> None:
             "length. The easiest way to make one is to drag across its peaks in Traces."
         )
         return
+    pools_overview()
     edit_marker(marker)
     edit_reading(marker)
+    if not marker.lists_peaks:
+        edit_split_peaks(marker)
     if marker.lists_peaks:
         peak_list_section(marker)
         st.markdown("**Sizes and bins**")

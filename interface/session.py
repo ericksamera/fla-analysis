@@ -10,6 +10,7 @@ import streamlit as st
 
 from fla_pipeline.config import MarkerConfig
 from fla_pipeline.config.checks import project_warnings
+from fla_pipeline.models import sample
 from fla_pipeline.models.call import genotype_text
 from fla_pipeline.project import Project
 from fla_pipeline.review import DEFAULT_REVIEW_THRESHOLD
@@ -109,6 +110,12 @@ def samples_to_size() -> list[str]:
     ]
 
 
+def sample_labels(sample_ids: Iterable[str]) -> dict[str, str]:
+    """A different name for each of these samples."""
+    samples = project().samples
+    return sample.sample_labels({i: samples[i] for i in sample_ids})
+
+
 # --- Opening files ---
 
 
@@ -123,6 +130,7 @@ def load_project(data: dict[str, Any]) -> None:
         "view_marker",
         "view_standard",
         "sizing_draft",
+        "roles_dismissed",
     ):
         st.session_state.pop(key, None)
     set_notices(project_warnings(data))

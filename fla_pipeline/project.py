@@ -1,6 +1,7 @@
 """A project: samples, markers and settings, with everything done to them together."""
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
@@ -9,11 +10,15 @@ from pydantic import BaseModel
 from fla_pipeline.analysis.distance import is_usable
 from fla_pipeline.config import DistanceConfig, GlobalConfig, MarkerConfig
 from fla_pipeline.config.version import __VERSION__
+from fla_pipeline.marker_table import Row
 from fla_pipeline.models.call import Call
 from fla_pipeline.models.genotype import TOO_MANY, GenotypeResult
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.pipeline import CALLING_RULES, process_samples
+from fla_pipeline.pools import Joined, join_files, pools_from_peaks
+from fla_pipeline.repeats import role_text
 from fla_pipeline.review import automatic_alleles, reset_review
+from fla_pipeline.sample_list import match_list
 
 
 class CallSettings(BaseModel):
@@ -50,6 +55,7 @@ class ProjectFile(BaseModel):
     global_config: GlobalConfig
     distance_config: DistanceConfig | None = None
     called_with: CallSettings | None = None
+    sample_list: dict[str, str] = {}
 
 
 @dataclass
@@ -59,6 +65,7 @@ class Project:
     config: GlobalConfig = field(default_factory=GlobalConfig)
     distance_config: DistanceConfig = field(default_factory=DistanceConfig)
     called_with: CallSettings | None = None
+    sample_list: dict[str, str] = field(default_factory=dict)  # population by name
 
     # --- Calling ---
 
@@ -103,6 +110,7 @@ class Project:
                 population=sample.population,
                 marker=name,
                 result=sample.marker_results[name],
+                role=role_text(sample_id, self.samples),
             )
             for sample_id, sample in self.samples.items()
             for name in names
@@ -110,9 +118,29 @@ class Project:
         ]
 
     def calls_read_as(self, read_as: str) -> list[Call]:
-        """Calls of markers read as "genotype", or as "peaks"."""
+        """Calls of markers read as "genotype", or as "peaks", for use in results.
+
+        Repeats, controls and blanks are left out: they would count twice, or belong to
+        no population. Files of one sample from different pools become one sample.
+        """
         names = {m.marker for m in self.markers if m.read_as == read_as}
-        return [call for call in self.calls() if call.marker in names]
+        joined = self.joined()
+        found: dict[tuple[str, str], Call] = {}
+        for call in self.calls():
+            if call.marker not in names or call.role:
+                continue
+            sample_id = joined.first[call.sample_id]
+            key = (sample_id, call.marker)
+            # A marker that is in several pools counts once, with its clearest call.
+            if key in found and found[key].result.confidence >= call.result.confidence:
+                continue
+            found[key] = replace(
+                call,
+                sample_id=sample_id,
+                sample_name=self.samples[sample_id].name,
+                population=joined.populations[sample_id],
+            )
+        return list(found.values())
 
     def analysis_calls(self) -> list[Call]:
         """The genotypes every statistic and export uses. Those left out are blank.
@@ -169,6 +197,21 @@ class Project:
                     if key != name
                 }
                 sample.marker_results[name].marker = name
+            if old in sample.expected:
+                sample.expected[name] = sample.expected.pop(old)
+
+    def use_marker_table(self, rows: list[Row]) -> None:
+        """Take over an edited table of markers. Renamed ones keep their calls."""
+        renamed = [r for r in rows if r.before and r.before.marker != r.after.marker]
+        # Through names nobody uses, because two markers can have swapped names.
+        for number, row in enumerate(renamed):
+            assert row.before is not None
+            self.rename_marker(row.before, f"\0{number}")
+        self.markers = [m for m in self.markers if any(row.before is m for row in rows)]
+        for row in renamed:
+            assert row.before is not None
+            self.rename_marker(row.before, row.after.marker)
+        self.markers = [row.after for row in rows]
 
     def read_marker_as(self, marker: MarkerConfig, read_as: str) -> None:
         """Switch between genotypes and peak lists.
@@ -194,7 +237,34 @@ class Project:
         too_many, total = self.too_many_peaks(marker)
         return not marker.lists_peaks and too_many >= 2 and 2 * too_many >= total
 
+    # --- Pools ---
+
+    @property
+    def pools(self) -> list[str]:
+        found = {sample.pool for sample in self.samples.values()}
+        return sorted((found | {marker.pool for marker in self.markers}) - {""})
+
+    def joined(self) -> Joined:
+        """Which files belong to one sample."""
+        left_out = {i for i in self.samples if role_text(i, self.samples)}
+        return join_files(self.samples, left_out)
+
+    def suggest_marker_pools(self) -> dict[str, str]:
+        has_peaks = {
+            (c.sample_id, c.marker)
+            for c in self.calls()
+            if automatic_alleles(c.result) or c.result.metadata.get(TOO_MANY)
+        }
+        return pools_from_peaks(self.markers, self.samples, has_peaks)
+
     # --- Populations ---
+
+    def use_sample_list(self, only: Collection[str] | None = None) -> None:
+        """Set populations from the list, for all files or only these."""
+        match = match_list(self.sample_list, self.samples, self.pools)
+        for sample_id, population in match.populations.items():
+            if only is None or sample_id in only:
+                self.samples[sample_id].metadata["Population"] = population
 
     @property
     def populations(self) -> list[str]:
@@ -210,6 +280,7 @@ class Project:
                 "marker_list": [m.model_dump() for m in self.markers],
                 "global_config": self.config.model_dump(),
                 "distance_config": self.distance_config.model_dump(),
+                "sample_list": self.sample_list,
                 "called_with": (
                     self.called_with.model_dump() if self.called_with else None
                 ),
@@ -232,4 +303,5 @@ class Project:
             config=file.global_config,
             distance_config=file.distance_config or DistanceConfig(),
             called_with=file.called_with,
+            sample_list=file.sample_list,
         )

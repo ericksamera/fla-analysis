@@ -17,6 +17,8 @@ CHANNEL_TAGS = {
 }
 SIZE_TAG = "SMap2"
 STANDARD_TAG = "StdF1"
+WELL_TAG = "TUBE1"
+PLATE_TAG = "CTNM1"
 
 
 def load_fsa(source: str | BinaryIO) -> Trace:
@@ -30,11 +32,22 @@ def load_fsa(source: str | BinaryIO) -> Trace:
         dye: np.array(raw.get(tag, []), dtype=float)
         for dye, tag in CHANNEL_TAGS.items()
     }
-    standard = raw.get(STANDARD_TAG, b"")
     smap, sizing = size_trace(
         np.array(raw.get(SIZE_TAG, []), dtype=float),
         channels,
-        standard_named(standard.decode(errors="replace") if standard else ""),
+        standard_named(_text(raw.get(STANDARD_TAG))),
         GlobalConfig().instrument_saturation_value,
     )
-    return Trace(name=record.name, smap=smap, channels=channels, sizing=sizing)
+    return Trace(
+        name=record.name,
+        smap=smap,
+        channels=channels,
+        sizing=sizing,
+        well=_text(raw.get(WELL_TAG)),
+        plate=_text(raw.get(PLATE_TAG)),
+    )
+
+
+def _text(value: bytes | str | None) -> str:
+    text = value.decode(errors="replace") if isinstance(value, bytes) else value or ""
+    return text.strip("\0 ")

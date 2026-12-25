@@ -36,6 +36,9 @@ class Ladder(BaseModel):
         }
 
 
+SplitPeaks = Literal["check", "longer", "separate"]
+
+
 class MarkerConfig(BaseModel):
     model_config = ConfigDict(validate_assignment=True)
 
@@ -50,6 +53,11 @@ class MarkerConfig(BaseModel):
     # "peaks" lists every peak that is present, for markers that show more alleles
     # than a genotype can hold: polyploids, or a repeat with copies all over the genome.
     read_as: Literal["genotype", "peaks"] = "genotype"
+    # PCR adds an extra base to some copies, which splits one allele into two peaks 1 bp
+    # apart. "check" asks a person each time, "longer" reads both as the longer one, and
+    # "separate" as two alleles.
+    split_peaks: SplitPeaks = "check"
+    pool: str = ""  # only looked for in files of this pool; empty for all files
     most_alleles: int | None = Field(default=None, gt=0)  # only for a peak list
     # Identifies the marker within a running session. Excluded from exports so
     # saved marker configs and sessions keep their existing format.
@@ -58,6 +66,11 @@ class MarkerConfig(BaseModel):
     @property
     def lists_peaks(self) -> bool:
         return self.read_as == "peaks"
+
+    @property
+    def reads_longer(self) -> bool:
+        """Whether a peak 1 bp short of a bin is that allele without its extra base."""
+        return self.split_peaks == "longer" and (self.repeat_unit or 1) > 1
 
     @property
     def active_ladder(self) -> Ladder | None:

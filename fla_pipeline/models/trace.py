@@ -23,6 +23,8 @@ class Trace:
     smap: NDArray[np.float64]
     channels: dict[str, NDArray[np.float64]]
     sizing: Sizing | None = None  # None if it was saved before this was recorded
+    well: str = ""  # such as "B1"
+    plate: str = ""
     size_shift: float = field(default=0.0, init=False)  # bp added to every size
     measured_sizes: NDArray[np.float64] = field(init=False, repr=False)
 
@@ -51,6 +53,8 @@ class Trace:
         return {
             "name": self.name,
             "smap": self.measured_sizes.tolist(),
+            "well": self.well,
+            "plate": self.plate,
             "size_shift": self.size_shift,
             "sizing": self.sizing.to_dict() if self.sizing else None,
             "channels": {k: _to_json_list(v) for k, v in self.channels.items()},
@@ -63,6 +67,8 @@ class Trace:
             smap=np.array(data["smap"], dtype=float),
             channels={k: np.array(v, dtype=float) for k, v in data["channels"].items()},
             sizing=Sizing.from_dict(data["sizing"]) if data.get("sizing") else None,
+            well=str(data.get("well") or ""),
+            plate=str(data.get("plate") or ""),
         )
         trace.shift_sizes(float(data.get("size_shift", 0.0)))
         return trace

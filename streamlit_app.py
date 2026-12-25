@@ -11,6 +11,8 @@ from interface.session import initialize_session_state, project, show_notices
 
 st.set_page_config(page_title="FLAre", page_icon="🔥", layout="wide")
 
+OLDEST_STREAMLIT = (1, 68)  # as in pyproject.toml
+
 # The trace viewer fills the window down to 12 px above its bottom (FILL_GAP in
 # viewer.js), so Streamlit's padding is trimmed to match. The left side puts the
 # rail's icons under the logo. These are Streamlit's own test ids, not a public
@@ -50,7 +52,22 @@ def rail() -> None:
         clear_dialog()
 
 
+def needs_update() -> bool:
+    """Installing new code does not update Streamlit, so say what to do instead."""
+    installed = tuple(map(int, st.__version__.split(".")[:2]))
+    if installed >= OLDEST_STREAMLIT:
+        return False
+    st.error(
+        f"FLAre needs Streamlit {'.'.join(map(str, OLDEST_STREAMLIT))} or newer, and "
+        f"this is {st.__version__}. Stop the app, then run this in its folder:"
+    )
+    st.code("pip install -r requirements.txt", language="bash")
+    return True
+
+
 def main() -> None:
+    if needs_update():
+        return
     initialize_session_state()
 
     def page(name: str, icon: str, shown: bool = True) -> StreamlitPage:

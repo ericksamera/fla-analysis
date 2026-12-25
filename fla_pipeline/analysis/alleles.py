@@ -4,8 +4,9 @@ import pandas as pd
 
 from fla_pipeline import review
 from fla_pipeline.config import GlobalConfig, MarkerConfig
-from fla_pipeline.core.peak_binner import allele_name, name_peaks
+from fla_pipeline.core.peak_binner import allele_name, name_peaks, split_peaks
 from fla_pipeline.pipeline import own_peaks
+from fla_pipeline.pools import markers_in
 from fla_pipeline.project import Project
 
 PEAK_COLUMNS = ["sample_id", "sample", "size", "height", "allele", "called", "status"]
@@ -21,8 +22,9 @@ def marker_peaks(
     for call in project.calls():
         if call.marker != marker.marker:
             continue
+        pool = project.samples[call.sample_id].pool
         detected = project.samples[call.sample_id].peaks or {}
-        peaks = own_peaks(detected, marker, project.markers)
+        peaks = own_peaks(detected, marker, markers_in(project.markers, pool))
         status = review.call_status(call.result, threshold)
         for name, peak in name_peaks(peaks, marker, config).items():
             rows.append(
@@ -56,3 +58,21 @@ def allele_summary(peaks: pd.DataFrame, marker: MarkerConfig) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows)
+
+
+def split_samples(project: Project, marker: MarkerConfig) -> int:
+    """Samples whose tallest peak has another one right beside it."""
+    config = GlobalConfig(**marker.merged_with_global(project.config))
+    return sum(
+        split_peaks(
+            own_peaks(
+                sample.peaks or {}, marker, markers_in(project.markers, sample.pool)
+            ),
+            marker,
+            config,
+            config.relative_peak_threshold,
+        )
+        is not None
+        for sample in project.samples.values()
+        if marker.pool in ("", sample.pool)
+    )

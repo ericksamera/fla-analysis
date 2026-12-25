@@ -28,12 +28,12 @@ from interface.components.closeness import (
     TREE,
     map_or_tree,
     named,
-    sample_labels,
     show_closeness,
     tree_method,
 )
 from interface.components.files import export_dialog
-from interface.session import project, worked_out
+from interface.components.known_samples import left_out_text
+from interface.session import project, sample_labels, worked_out
 
 SAMPLES, POPULATIONS = "Samples", "Populations"
 SAMPLE_METRICS: dict[SampleMetric, str] = {
@@ -77,6 +77,15 @@ def settings() -> None:
             config.min_sample_count,
             key="min_sample_count",
         )
+        if project().pools:
+            config.min_marker_share = st.slider(
+                "Leave a sample out of the map and tree below this share of markers",
+                0.0,
+                1.0,
+                config.min_marker_share,
+                step=0.05,
+                key="min_marker_share",
+            )
 
 
 def used_calls_text(calls: list[Call], used: list[Call]) -> str:
@@ -92,6 +101,9 @@ def used_calls_text(calls: list[Call], used: list[Call]) -> str:
         )
     if len(calls) > called:
         text += f" {len(calls) - called} have no genotype."
+    text += left_out_text()
+    if project().pools:
+        text += " Files of one sample from different pools count as one sample."
     return text
 
 
@@ -151,21 +163,30 @@ def closeness_section(calls: list[Call], view: str, between: str) -> None:
         excluded = {call.marker for call in calls} - set(distances.markers)
         if excluded:
             st.caption(f"Not used for distances: {', '.join(sorted(excluded))}.")
+        if distances.left_out:
+            names = ", ".join(sample_labels(distances.left_out).values())
+            st.caption(
+                f"Left out here for having less than {config.min_marker_share:.0%} of "
+                f"the markers: {names}."
+            )
     with st.expander("Table of distances"):
         st.dataframe(shown.round(3), height=300)
 
 
 def distances_between_samples(calls: list[Call]) -> Distances:
     markers, config = project().markers, project().distance_config
+    # Without pools, every sample was tested for every marker.
+    min_share = config.min_marker_share if project().pools else 0
     depends_on = (
         config,
+        min_share,
         [(m.marker, m.repeat_unit) for m in markers],
         [(c.sample_id, c.marker, c.alleles) for c in calls],
     )
     return worked_out(
         "sample_distances",
         depends_on,
-        lambda: sample_distances(calls, markers, config),
+        lambda: sample_distances(calls, markers, config, min_share),
     )
 
 
