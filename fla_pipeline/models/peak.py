@@ -1,5 +1,17 @@
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
+
+PULL_UP = "removed as pull-up from another dye"
+SPIKE = "removed as a spike, seen in several dyes"
+TOO_NARROW = "removed because it is too narrow to be DNA"
+
+
+class RemovedPeak(NamedTuple):
+    """A peak that calling never sees. People can still choose it as an allele."""
+
+    position: float
+    intensity: float
+    reason: str = PULL_UP
 
 
 @dataclass

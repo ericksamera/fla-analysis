@@ -52,6 +52,7 @@ def peak_table(samples: list[Sample], markers: list[MarkerConfig]) -> pd.DataFra
             "Sample Name": sample.name,
             "Dye": dye,
             "Size (bp)": peak.position,
+            "Size Shift (bp)": sample.trace.size_shift if sample.trace else 0.0,
             "Height": round(peak.intensity),
             "Saturated": peak.saturated,
             "Marker": markers_at(peak.position, dye, markers),
@@ -61,5 +62,7 @@ def peak_table(samples: list[Sample], markers: list[MarkerConfig]) -> pd.DataFra
         if dye != "LIZ"
         for peak in peaks
     ]
-    columns = ["Sample ID", "Sample Name", "Dye", "Size (bp)", "Height"]
-    return pd.DataFrame(rows, columns=[*columns, "Saturated", "Marker"])
+    columns = ["Sample ID", "Sample Name", "Dye", "Size (bp)"]
+    return pd.DataFrame(
+        rows, columns=[*columns, "Size Shift (bp)", "Height", "Saturated", "Marker"]
+    )

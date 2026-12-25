@@ -189,12 +189,13 @@ def candidate_peaks(
     candidates = {n: Candidate(p.position, p.intensity) for n, p in detected.items()}
 
     removed = [
-        Peak(size, height)
-        for size, height in (sample.suppressed_peaks or {}).get(marker.channel, [])
+        Peak(size, height, note=reason)
+        for size, height, reason in (sample.suppressed_peaks or {}).get(
+            marker.channel, []
+        )
     ]
     for name, peak in name_peaks(removed, marker, cfg).items():
-        reason = "removed as pull-up from another dye"
-        candidates.setdefault(name, Candidate(peak.position, peak.intensity, reason))
+        candidates.setdefault(name, Candidate(peak.position, peak.intensity, peak.note))
 
     for name, peak in _small_peaks(sample, marker, cfg).items():
         reason = "below the minimum height"

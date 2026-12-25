@@ -3,7 +3,7 @@ from typing import Any
 from uuid import uuid4
 
 from fla_pipeline.models.genotype import GenotypeResult
-from fla_pipeline.models.peak import Peak
+from fla_pipeline.models.peak import Peak, RemovedPeak
 from fla_pipeline.models.trace import Trace
 
 
@@ -14,9 +14,7 @@ class Sample:
     sample_uid: str = field(default_factory=lambda: str(uuid4()))
     trace: Trace | None = None
     peaks: dict[str, list[Peak]] | None = None
-    suppressed_peaks: dict[str, list[tuple[float, float]]] | None = field(
-        default_factory=dict
-    )
+    suppressed_peaks: dict[str, list[RemovedPeak]] | None = field(default_factory=dict)
     marker_results: dict[str, GenotypeResult] | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -58,9 +56,7 @@ class Sample:
             sample_uid=data.get("sample_uid", str(uuid4())),
             metadata=data.get("metadata", {}),
             suppressed_peaks={
-                channel: [
-                    (float(position), float(intensity)) for position, intensity in peaks
-                ]
+                channel: [RemovedPeak(*peak) for peak in peaks]
                 for channel, peaks in (data.get("suppressed_peaks") or {}).items()
             },
         )

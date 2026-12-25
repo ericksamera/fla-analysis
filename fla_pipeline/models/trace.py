@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -20,6 +20,18 @@ class Trace:
     name: str
     smap: NDArray[np.float64]
     channels: dict[str, NDArray[np.float64]]
+    size_shift: float = field(default=0.0, init=False)  # bp added to every size
+    measured_sizes: NDArray[np.float64] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self.measured_sizes = self.smap
+
+    def shift_sizes(self, shift: float) -> None:
+        """Move the sizes from where they were measured, not from an earlier shift."""
+        measured = self.measured_sizes
+        self.size_shift = shift
+        # Scans outside the size standard have no size, which is stored as zero.
+        self.smap = np.where(measured > 0, measured + shift, measured)
 
     @property
     def is_sized(self) -> bool:
@@ -28,14 +40,17 @@ class Trace:
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
-            "smap": self.smap.tolist(),
+            "smap": self.measured_sizes.tolist(),
+            "size_shift": self.size_shift,
             "channels": {k: _to_json_list(v) for k, v in self.channels.items()},
         }
 
     @staticmethod
     def from_dict(data: dict[str, Any], default_name: str = "") -> "Trace":
-        return Trace(
+        trace = Trace(
             name=data.get("name", default_name),
             smap=np.array(data["smap"], dtype=float),
             channels={k: np.array(v, dtype=float) for k, v in data["channels"].items()},
         )
+        trace.shift_sizes(float(data.get("size_shift", 0.0)))
+        return trace

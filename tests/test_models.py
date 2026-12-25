@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from fla_pipeline.config import DistanceConfig, MarkerConfig
 from fla_pipeline.models.genotype import GenotypeResult
-from fla_pipeline.models.peak import Peak
+from fla_pipeline.models.peak import SPIKE, Peak, RemovedPeak
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
 from fla_pipeline.project import Project
@@ -41,7 +41,7 @@ def test_sample_round_trip_restores_arrays_models_and_suppressed_tuples() -> Non
             channels={"6-FAM": np.array([2000.0, 0.0])},
         ),
         peaks={"6-FAM": [Peak(100.0, 2000.0, width=0.5)]},
-        suppressed_peaks={"VIC": [(100.0, 200.0)]},
+        suppressed_peaks={"VIC": [RemovedPeak(100.0, 200.0, SPIKE)]},
         marker_results={"M1": GenotypeResult("M1", [100, 100])},
     )
     restored = Sample.from_dict(json.loads(json.dumps(sample.to_dict())))

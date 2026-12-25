@@ -4,22 +4,27 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
 
+import numpy as np
+
 from fla_pipeline.calling.callers import get_diploid_caller
 from fla_pipeline.calling.doubts import reasons_to_check
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.fsa_loader import load_fsa
 from fla_pipeline.core.ladder import learn_ladder, sizes_for_ladder
-from fla_pipeline.core.peak_binner import bin_peaks, name_peaks
+from fla_pipeline.core.peak_binner import SPLIT_DISTANCE, bin_peaks, name_peaks
 from fla_pipeline.core.peak_detector import DetectedPeaks, detect_peaks
+from fla_pipeline.core.sizing import settle, shift_onto_bins
 from fla_pipeline.models.genotype import GenotypeResult
-from fla_pipeline.models.peak import Peak
+from fla_pipeline.models.peak import Peak, RemovedPeak
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
 from fla_pipeline.review import carry_over_reviews
 
 # Raise this when the same trace can give a different genotype than before, so that
 # saved projects ask to be called again.
-CALLING_RULES = 2
+CALLING_RULES = 3
+
+MOST_ALIGNMENT_ROUNDS = 4  # bins and shifts depend on each other
 
 
 def call_marker(
@@ -27,7 +32,7 @@ def call_marker(
     marker: MarkerConfig,
     config: GlobalConfig,
     max_liz_intensity: float = 0.0,
-    suppressed: Iterable[tuple[float, float]] = (),
+    suppressed: Iterable[RemovedPeak] = (),
     small: Iterable[Peak] = (),
 ) -> GenotypeResult:
     """Call one marker from all the peaks in its channel."""
@@ -58,19 +63,77 @@ def call_marker(
     return genotype
 
 
-def analyze_trace(
-    trace: Trace, config: GlobalConfig, markers: list[MarkerConfig]
-) -> tuple[DetectedPeaks, dict[str, GenotypeResult]]:
-    """Detect peaks and call every marker, learning missing bins from this trace."""
-    found = find_peaks(trace, config)
-    markers = learn_ladders(markers, [found.peaks], config)
-    return found, call_markers(found, config, markers)
+def call_traces(
+    traces: list[Trace], config: GlobalConfig, markers: list[MarkerConfig]
+) -> tuple[list[MarkerConfig], list[tuple[DetectedPeaks, dict[str, GenotypeResult]]]]:
+    """Call every marker in every trace. Also returns the markers with their bins.
+
+    Bins are learned from all traces first, so the same allele gets the same name in
+    each. Traces whose sizes are off are moved into line with the others.
+    """
+    found = [find_peaks(trace, config) for trace in traces]
+    markers, shifts = align(found, config, markers)
+    called = []
+    for trace, measured, shift in zip(traces, found, shifts):
+        trace.shift_sizes(shift)
+        peaks = measured.moved(shift)
+        genotypes = call_markers(peaks, config, markers)
+        if shift:
+            for genotype in genotypes.values():
+                genotype.qc_flags.append(
+                    f"All sizes in this sample were moved by {shift:+.2f} bp, to line "
+                    "up with the bins of its markers."
+                )
+        called.append((peaks, genotypes))
+    return markers, called
+
+
+def align(
+    found: list[DetectedPeaks], config: GlobalConfig, markers: list[MarkerConfig]
+) -> tuple[list[MarkerConfig], list[float]]:
+    """Fit the bins to the samples and the samples to the bins, until both settle."""
+    shifts = [0.0] * len(found)
+    fixed = any(m.active_ladder and m.active_ladder.fixed for m in markers)
+    for _ in range(MOST_ALIGNMENT_ROUNDS):
+        moved = [f.moved(shift).peaks for f, shift in zip(found, shifts)]
+        markers = learn_ladders(markers, moved, config)
+        offsets = [bin_offsets(f.peaks, config, markers) for f in found]
+        previous, shifts = shifts, settle(list(map(shift_onto_bins, offsets)), fixed)
+        if shifts == previous:
+            break
+    else:
+        moved = [f.moved(shift).peaks for f, shift in zip(found, shifts)]
+        markers = learn_ladders(markers, moved, config)
+    return markers, shifts
+
+
+def bin_offsets(
+    peaks: dict[str, list[Peak]], config: GlobalConfig, markers: list[MarkerConfig]
+) -> list[float]:
+    """How far one sample's peaks are from the nearest bins, once for each marker."""
+    offsets = []
+    for marker in markers:
+        # Bins 1 bp apart are too close to tell a shift from another allele.
+        if marker.active_ladder is None or marker.active_ladder.step < 1.5:
+            continue
+        cfg = GlobalConfig(**marker.merged_with_global(config))
+        sizes = sizes_for_ladder(own_peaks(peaks, marker, markers), marker, cfg)
+        # One allele with and without +A is off the bins in every sample.
+        sizes = [
+            size
+            for size in sizes
+            if not any(0 < abs(size - other) < SPLIT_DISTANCE for other in sizes)
+        ]
+        if sizes:
+            found = [marker.active_ladder.bin_of(size)[1] for size in sizes]
+            offsets.append(float(np.median(found)))
+    return offsets
 
 
 def find_peaks(trace: Trace, config: GlobalConfig) -> DetectedPeaks:
     if config.ploidy > 2:
         raise NotImplementedError("Only diploid mode is implemented.")
-    return detect_peaks(trace.smap, trace.channels, config)
+    return detect_peaks(trace.measured_sizes, trace.channels, config)
 
 
 def learn_ladders(
@@ -142,22 +205,17 @@ def new_sample(sample_id: str, trace: Trace, config: GlobalConfig) -> Sample:
 def process_samples(
     samples: list[Sample], config: GlobalConfig, markers: list[MarkerConfig]
 ) -> list[MarkerConfig]:
-    """Call every sample, keeping manual reviews. Returns the markers with bins.
-
-    Bins are learned from all samples first, so the same allele gets the same name
-    in every sample.
-    """
-    results = []
+    """Call every sample, keeping manual reviews. Returns the markers with bins."""
+    traces = []
     for sample in samples:
         # Reuse raw traces, but apply the current detection settings on every run.
         if sample.trace is None:
             sample.trace = load_fsa(sample.file_path)
-        results.append(find_peaks(sample.trace, config))
-    markers = learn_ladders(markers, [r.peaks for r in results], config)
-    for sample, result in zip(samples, results):
-        genotypes = call_markers(result, config, markers)
+        traces.append(sample.trace)
+    markers, called = call_traces(traces, config, markers)
+    for sample, (peaks, genotypes) in zip(samples, called):
         carry_over_reviews(sample.marker_results, genotypes)
-        store_peaks(sample, result)
+        store_peaks(sample, peaks)
         sample.marker_results = genotypes
     return markers
 
@@ -167,9 +225,13 @@ def run_pipeline(
 ) -> dict[str, Any]:
     """Analyze a file and return JSON-ready results for the command line."""
     trace = load_fsa(file_path)
-    found, genotypes = analyze_trace(trace, config, markers)
+    _, [(found, genotypes)] = call_traces([trace], config, markers)
     return {
-        "fsa_data": {"name": trace.name, "smap": trace.smap.tolist()},
+        "fsa_data": {
+            "name": trace.name,
+            "smap": trace.smap.tolist(),
+            "size_shift": trace.size_shift,
+        },
         "detected_peaks": {
             channel: [p.to_dict() for p in peaks]
             for channel, peaks in found.peaks.items()

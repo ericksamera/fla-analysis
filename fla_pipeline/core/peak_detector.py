@@ -1,5 +1,5 @@
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from numpy.typing import NDArray
@@ -7,7 +7,8 @@ from scipy.signal import find_peaks
 
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.core.saturation import clipped_runs, estimate_peak
-from fla_pipeline.models.peak import Peak
+from fla_pipeline.core.spikes import remove_spikes, width_at_half_height
+from fla_pipeline.models.peak import Peak, RemovedPeak
 
 LIZ_MIN_PEAK_HEIGHT = 100
 SMALL_PEAK = 0.15  # of the minimum height; lower ones are treated as noise
@@ -18,7 +19,7 @@ PULLUP_DISTANCE = 0.25  # bp
 PULLUP_RATIO = 0.10  # up to this share of the taller peak, it is removed
 PULLUP_RATIO_SATURATED = 0.30  # past the detector's limit more leaks: check these
 
-SuppressedPeaks = dict[str, list[tuple[float, float]]]
+SuppressedPeaks = dict[str, list[RemovedPeak]]
 
 
 @dataclass
@@ -28,6 +29,25 @@ class DetectedPeaks:
     small: dict[str, list[Peak]] = field(default_factory=dict)
     suppressed: SuppressedPeaks = field(default_factory=dict)
     max_liz_intensity: float = 0.0
+
+    def moved(self, shift: float) -> "DetectedPeaks":
+        """A copy with every size moved."""
+
+        def move(peaks: dict[str, list[Peak]]) -> dict[str, list[Peak]]:
+            return {
+                dye: [replace(p, position=round(p.position + shift, 2)) for p in found]
+                for dye, found in peaks.items()
+            }
+
+        return DetectedPeaks(
+            move(self.peaks),
+            move(self.small),
+            {
+                dye: [p._replace(position=round(p.position + shift, 2)) for p in found]
+                for dye, found in self.suppressed.items()
+            },
+            self.max_liz_intensity,
+        )
 
 
 def detect_peaks(
@@ -47,13 +67,17 @@ def detect_peaks(
         )
         for dye, trace in channels.items()
     }
-    found, suppressed = _suppress_pullup(found)
+    # Spikes first, so that they are not taken for the source of pull-up.
+    found, spikes = remove_spikes(found, smap, channels)
+    found, pull_up = _suppress_pullup(found)
     result = DetectedPeaks()
     for dye, peaks in found.items():
         height = LIZ_MIN_PEAK_HEIGHT if dye == "LIZ" else config.min_peak_height
         result.peaks[dye] = [p for p in peaks if p.intensity >= height]
         result.small[dye] = [p for p in peaks if p.intensity < height]
-        removed = [p for p in suppressed.get(dye, []) if p[1] >= height]
+        removed = [
+            p for p in [*spikes[dye], *pull_up.get(dye, [])] if p.intensity >= height
+        ]
         if removed:
             result.suppressed[dye] = removed
     result.max_liz_intensity = max(
@@ -101,7 +125,12 @@ def channel_peaks(
             continue
         height = round(float(trace[scan]), 2)
         peaks.append(
-            Peak(round(float(smap[scan]), 2), height, corrected_intensity=height)
+            Peak(
+                round(float(smap[scan]), 2),
+                height,
+                corrected_intensity=height,
+                width=round(width_at_half_height(smap, trace, scan), 3),
+            )
         )
     return sorted(
         (p for p in peaks if p.position >= config.min_peak_position),
@@ -124,7 +153,7 @@ def _suppress_pullup(
                 continue
             source_dye, tall = source
             if peak.intensity <= PULLUP_RATIO * tall.intensity:
-                suppressed[dye].append((peak.position, peak.intensity))
+                suppressed[dye].append(RemovedPeak(peak.position, peak.intensity))
                 continue
             peak.doubt = (
                 f"may be pull-up from a saturated {source_dye} peak at the same size"
@@ -142,7 +171,8 @@ def _pullup_source(
         for other, other_peaks in peaks.items()
         if other != dye
         for tall in other_peaks
-        if abs(tall.position - peak.position) <= max(PULLUP_DISTANCE, tall.width / 2)
+        if abs(tall.position - peak.position)
+        <= max(PULLUP_DISTANCE, tall.width / 2 if tall.saturated else 0.0)
         and peak.intensity
         <= tall.intensity * (PULLUP_RATIO_SATURATED if tall.saturated else PULLUP_RATIO)
     ]

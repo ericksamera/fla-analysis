@@ -28,6 +28,8 @@ Sizes are read from the file, so `.fsa` files must already be sized.
 | Settings, their defaults and allowed ranges        | `fla_pipeline/config/`       |
 | File loading, peak detection, binning, saturation  | `fla_pipeline/core/`         |
 | How peaks become a genotype, and its confidence    | `fla_pipeline/calling/`      |
+| Telling dye spikes from DNA                        | `core/spikes.py`             |
+| Lining up samples whose sizes are off              | `core/sizing.py`             |
 | Reasons to send a call to review                   | `calling/doubts.py`          |
 | Where bins are and what alleles are called         | `core/ladder.py`             |
 | The order of the steps                             | `fla_pipeline/pipeline.py`   |

@@ -7,6 +7,7 @@ from helpers import make_marker, open_page, results_of, traced_sample
 
 from fla_pipeline import review
 from fla_pipeline.config import GlobalConfig, Ladder
+from fla_pipeline.models.peak import RemovedPeak
 from fla_pipeline.project import Project
 
 HAPLOID = GlobalConfig(ploidy=1, diploid_strategy="haploid")
@@ -65,7 +66,7 @@ def test_reviewer_can_choose_peaks_that_calling_ignored() -> None:
     sample = traced_sample("s", {100: 9_000, 110: 700})
     project = Project({"s": sample}, [make_marker(bins=(90, 120))])
     project.call_all()
-    sample.suppressed_peaks = {"VIC": [(104.0, 1_200.0)]}
+    sample.suppressed_peaks = {"VIC": [RemovedPeak(104.0, 1_200.0)]}
     found = review.candidate_peaks(sample, project.markers[0], project.config)
     assert {size: bool(c.ignored) for size, c in found.items()} == {
         100: False,

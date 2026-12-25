@@ -10,7 +10,7 @@ from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.core.peak_binner import BinnedPeaks, reading_range
 from fla_pipeline.models.genotype import GenotypeResult
-from fla_pipeline.models.peak import Peak
+from fla_pipeline.models.peak import SPIKE, Peak, RemovedPeak
 
 # An ignored peak at least this tall, relative to the allele, may be a weak allele.
 FAINT_ALLELE = 0.15
@@ -23,7 +23,7 @@ def reasons_to_check(
     binned: BinnedPeaks,
     marker: MarkerConfig,
     config: GlobalConfig,
-    suppressed: Iterable[tuple[float, float]] = (),
+    suppressed: Iterable[RemovedPeak] = (),
 ) -> Iterator[str]:
     called = [p for p in binned.kept if round(p.position) in genotype.alleles]
     for peak in called:
@@ -32,9 +32,12 @@ def reasons_to_check(
 
     tallest = max((p.intensity for p in called), default=0.0)
     low, high = reading_range(marker, config)
-    for size, height in suppressed:
-        if low <= size <= high and height >= config.relative_peak_threshold * tallest:
-            yield f"A peak at {size:.1f} bp was removed as pull-up from another dye."
+    for size, height, reason in suppressed:
+        # A narrow signal in several dyes at once can't be anything but a spike.
+        if reason == SPIKE or height < config.relative_peak_threshold * tallest:
+            continue
+        if low <= size <= high:
+            yield f"A peak at {size:.1f} bp was {reason}."
 
     if not called:
         return
