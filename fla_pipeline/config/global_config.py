@@ -12,7 +12,8 @@ class GlobalConfig(BaseModel):
     # Above 2 can be loaded from old projects, but not analyzed.
     ploidy: int = Field(default=2, ge=1)
     min_peak_height: int = Field(default=1000, ge=0)
-    min_peak_position: int = Field(default=5, ge=0)
+    # Leftover primers are tall and short, and are never alleles.
+    min_peak_position: int = Field(default=50, ge=0)
     relative_peak_threshold: Fraction = 0.3
     # Peaks this many repeats outside the range are still read, but always reviewed.
     bin_extend: int = Field(default=2, ge=0)

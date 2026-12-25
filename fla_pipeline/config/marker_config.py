@@ -47,9 +47,17 @@ class MarkerConfig(BaseModel):
     overrides: dict[str, Any] | None = None
     binning_enabled: bool = True
     ladder: Ladder | None = None  # learned when genotypes are called
+    # "peaks" lists every peak that is present, for markers that show more alleles
+    # than a genotype can hold: polyploids, or a repeat with copies all over the genome.
+    read_as: Literal["genotype", "peaks"] = "genotype"
+    most_alleles: int | None = Field(default=None, gt=0)  # only for a peak list
     # Identifies the marker within a running session. Excluded from exports so
     # saved marker configs and sessions keep their existing format.
     marker_uid: str = Field(default_factory=lambda: str(uuid4()), exclude=True)
+
+    @property
+    def lists_peaks(self) -> bool:
+        return self.read_as == "peaks"
 
     @property
     def active_ladder(self) -> Ladder | None:

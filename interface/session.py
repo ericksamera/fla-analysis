@@ -8,6 +8,7 @@ from typing import Any
 
 import streamlit as st
 
+from fla_pipeline.config import MarkerConfig
 from fla_pipeline.config.checks import project_warnings
 from fla_pipeline.models.call import genotype_text
 from fla_pipeline.project import Project
@@ -50,6 +51,14 @@ def recall() -> None:
     ]
     # Undo steps refer to the results that were just replaced.
     st.session_state.pop("review_undo", None)
+
+
+def read_marker_as(marker: MarkerConfig, read_as: str) -> None:
+    project().read_marker_as(marker, read_as)
+    note_change()
+    recall()
+    # Every call of this marker is different now, on purpose.
+    st.session_state.pop("changed_calls", None)
 
 
 # --- Where the trace viewer is ---

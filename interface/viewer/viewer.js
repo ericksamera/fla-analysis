@@ -157,7 +157,7 @@ export function suggestRepeat(pool, dye, low, high) {
     sizes.sort((a, b) => a - b);
     for (let i = 1; i < sizes.length; i++) {
       const gap = Math.round(sizes[i] - sizes[i - 1]);
-      if (gap >= 2 && gap <= 6) votes.set(gap, (votes.get(gap) || 0) + 1);
+      if (gap >= 2 && gap <= 10) votes.set(gap, (votes.get(gap) || 0) + 1);
     }
   }
   // Prefer the smaller of two equally common gaps: larger ones can be multiples.
@@ -812,9 +812,15 @@ class Viewer {
     );
   }
 
+  /** How many alleles can be chosen. */
+  most() {
+    const { call, ploidy } = this.data;
+    return call && call.isList ? Infinity : ploidy;
+  }
+
   /** The genotype that Accept would save. One peak in a diploid is homozygous. */
   chosen() {
-    const { ploidy } = this.data;
+    const ploidy = this.most();
     const alleles =
       this.picks.length === 1 && ploidy === 2
         ? [...this.picks, ...this.picks]
@@ -831,6 +837,7 @@ class Viewer {
       : null;
     const parts = [];
     if (this.calling || call) {
+      const alleles = this.chosen();
       const tone = call.toCheck ? "fl-warn" : "fl-ok";
       const labels = {
         Check: "To check",
@@ -848,7 +855,8 @@ class Viewer {
         make(
           "span",
           { class: "fl-reason" },
-          (call.toCheck && call.reasons[0]) || "",
+          (call.toCheck && call.reasons[0]) ||
+            (call.isList ? alleles.join(" / ") : ""),
         ),
       );
       if (canUndo)
@@ -862,10 +870,9 @@ class Viewer {
           title: "Save as no call (N)",
         }),
       );
-      const alleles = this.chosen();
       const changed = !same(alleles, call.alleles);
       const label = alleles.length
-        ? `${changed ? "Save" : "Accept"} ${alleles.join("/")}`
+        ? `${changed ? "Save" : "Accept"} ${call.isList ? `${alleles.length} peak${alleles.length > 1 ? "s" : ""}` : alleles.join("/")}`
         : "Choose a peak";
       const accept = this.button(label, () => this.review(alleles), {
         class: "fl-btn fl-main fl-accept",
@@ -929,7 +936,31 @@ class Viewer {
       }
       parts.push(next);
     }
+    if (call && call.offer) parts.push(this.offer(call));
     this.el.status.replaceChildren(...parts.filter(Boolean));
+  }
+
+  /** For a marker that shows too many peaks in most samples. */
+  offer(call) {
+    return make(
+      "div",
+      { class: "fl-offer" },
+      make(
+        "span",
+        { class: "fl-reason" },
+        make(
+          "strong",
+          {},
+          `${call.offer.count} of ${call.offer.of} samples have too many peaks. `,
+        ),
+        "This is probably not one diploid locus. List its peaks instead, and compare samples by the peaks they share.",
+      ),
+      this.button(
+        "Switch to a peak list",
+        () => this.send("list_peaks", { marker: call.marker }),
+        { class: "fl-btn fl-main" },
+      ),
+    );
   }
 
   review(alleles) {
@@ -944,10 +975,9 @@ class Viewer {
   }
 
   togglePick(allele) {
-    const { ploidy } = this.data;
     this.picks = this.picks.includes(allele)
       ? this.picks.filter((a) => a !== allele)
-      : [...this.picks, allele].slice(-ploidy);
+      : [...this.picks, allele].slice(-this.most());
     this.renderStatus();
     this.renderBottom();
     this.draw();
@@ -1186,11 +1216,14 @@ class Viewer {
   }
 
   candidatesPanel() {
-    const { call, ploidy } = this.data;
+    const { call } = this.data;
+    const ploidy = this.most();
+    const example =
+      ploidy === 1 ? "98" : ploidy === 2 ? "98/100" : "98/100/104";
     const tallest = Math.max(1, ...call.candidates.map((c) => c.height));
     const typed = make("input", {
       class: "fl-field",
-      placeholder: ploidy === 2 ? "98/100" : "98",
+      placeholder: example,
       "aria-label": "Type allele sizes",
     });
     const problem = make(
@@ -1207,7 +1240,8 @@ class Viewer {
         parts.length > ploidy ||
         !alleles.every((n) => Number.isInteger(n) && n > 0)
       ) {
-        problem.textContent = `Type ${ploidy === 2 ? "one or two whole sizes, such as 98/100" : "one whole size, such as 98"}.`;
+        const number = { 1: "one whole size", 2: "one or two whole sizes" };
+        problem.textContent = `Type ${number[ploidy] || "whole sizes"}, such as ${example}.`;
         return;
       }
       this.picks = alleles;
@@ -1392,6 +1426,12 @@ class Viewer {
       value: Math.round(this.range[1]),
     });
     const repeat = field("repeat", { type: "number", min: 1, max: 20 });
+    const readAs = make(
+      "select",
+      { class: "fl-field", name: "readAs" },
+      make("option", { value: "genotype" }, "A genotype, one or two alleles"),
+      make("option", { value: "peaks" }, "A peak list, any number of peaks"),
+    );
     const hint = make("p", {});
     const suggest = () => {
       const found = suggestRepeat(
@@ -1426,6 +1466,7 @@ class Viewer {
         label("Repeat (bp)", repeat),
       ),
       hint,
+      label("Read as", readAs),
       error,
       make(
         "div",
@@ -1442,6 +1483,7 @@ class Viewer {
         low: Number(low.value),
         high: Number(high.value),
         repeat: Number(repeat.value),
+        readAs: readAs.value,
       };
       const problem = !values.name
         ? "Give the marker a name."

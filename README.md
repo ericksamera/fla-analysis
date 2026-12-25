@@ -30,6 +30,8 @@ Sizes are read from the file, so `.fsa` files must already be sized.
 | How peaks become a genotype, and its confidence    | `fla_pipeline/calling/`      |
 | Telling dye spikes from DNA                        | `core/spikes.py`             |
 | Lining up samples whose sizes are off              | `core/sizing.py`             |
+| Which peaks a peak list holds                      | `calling/peak_list.py`       |
+| Comparing samples by shared peaks                  | `analysis/shared_peaks.py`   |
 | Reasons to send a call to review                   | `calling/doubts.py`          |
 | Where bins are and what alleles are called         | `core/ladder.py`             |
 | The order of the steps                             | `fla_pipeline/pipeline.py`   |

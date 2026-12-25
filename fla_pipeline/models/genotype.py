@@ -4,6 +4,9 @@ from typing import Any
 # Confidence of a call that has a specific reason to be checked. It is below the
 # default review threshold, however clear the peaks look.
 DOUBTFUL = 0.6
+# In `metadata`: how many peaks could be alleles, if that is more than possible.
+TOO_MANY = "too_many_peaks"
+PEAK_LIST = "peak list"  # the `strategy` of a marker that lists its peaks
 
 
 @dataclass

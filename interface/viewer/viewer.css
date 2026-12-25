@@ -327,6 +327,18 @@
 .fl-reason {
   flex: 1 1 240px;
 }
+.fl-offer {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 7px 0 3px;
+  border-top: 1px solid var(--fl-line);
+}
+.fl-form .fl-end {
+  margin-top: 14px;
+}
 .fl-badge {
   padding: 1px 10px;
   border-radius: 999px;

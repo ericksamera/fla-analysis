@@ -7,10 +7,12 @@ from fla_pipeline.analysis.distance import (
     DISTANCE_REGISTRY,
     DistanceResult,
     compute_distances,
+    is_usable,
     perform_pcoa,
 )
 from fla_pipeline.analysis.fst_analysis import calculate_fst_per_marker
 from fla_pipeline.analysis.hwe_analysis import HweResult, compute_hwe_stats
+from fla_pipeline.analysis.shared_peaks import most_alike, presence_table, shared_peaks
 from fla_pipeline.config import DistanceConfig
 from fla_pipeline.models.call import Call
 from fla_pipeline.models.genotype import GenotypeResult
@@ -95,9 +97,9 @@ def used_calls_text(calls: list[Call], used: list[Call]) -> str:
     return text
 
 
-def pcoa_section(matrix: pd.DataFrame) -> None:
+def pcoa_section(matrix: pd.DataFrame, key: str) -> None:
     if len(matrix) < 2:
-        st.info("This plot needs at least two samples with genotypes.")
+        st.info("This plot needs at least two samples.")
         return
     coordinates, _ = perform_pcoa(matrix)
     samples = project().samples
@@ -110,7 +112,7 @@ def pcoa_section(matrix: pd.DataFrame) -> None:
         }
         for sid in matrix.index
     }
-    st.plotly_chart(plot_pcoa(coords, metadata, "Population"), width="stretch")
+    st.plotly_chart(plot_pcoa(coords, metadata, "Population"), width="stretch", key=key)
 
 
 def marker_table(calls: list[Call], tests: list[HweResult]) -> pd.DataFrame:
@@ -164,9 +166,45 @@ def markers_section(calls: list[Call]) -> None:
     )
 
 
+def shared_peaks_section(calls: list[Call]) -> None:
+    """For markers read as a peak list, which can't be used in the other results."""
+    names = ", ".join(dict.fromkeys(call.marker for call in calls))
+    usable = [c for c in calls if is_usable(c.result, project().distance_config)]
+    shares = shared_peaks(presence_table(usable))
+    st.markdown(f"**Samples by shared peaks (PCoA)** · {names}")
+    # Pairs with nothing to compare are placed at the maximum distance.
+    distances = 1 - shares.fillna(0.0)
+    left, right = st.columns([3, 2], gap="medium")
+    with left:
+        pcoa_section(distances, "pcoa_peaks")
+    with right:
+        st.caption(
+            "Samples that share more of their peaks are closer together. Peak lists "
+            "do not say how many copies there are, so they are left out of every "
+            "other result and of the GenAlEx export."
+        )
+        samples = project().samples
+        st.markdown("Most alike")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Samples": f"{samples[a].name} and {samples[b].name}",
+                        "Shared": share * 100,
+                    }
+                    for a, b, share in most_alike(shares)
+                ],
+                columns=["Samples", "Shared"],
+            ),
+            hide_index=True,
+            column_config={"Shared": st.column_config.NumberColumn(format="%.0f%%")},
+        )
+
+
 def run() -> None:
-    calls = project().calls()
-    if not calls:
+    calls = project().calls_read_as("genotype")
+    peak_lists = project().calls_read_as("peaks")
+    if not calls and not peak_lists:
         st.info("No genotypes yet. Select a range in a trace to make a marker first.")
         return
     title, tools = st.columns([4, 3], vertical_alignment="center")
@@ -179,6 +217,13 @@ def run() -> None:
         st.info("The saved distance measure is not available. Choose one in Settings.")
         return
     project().distance_config = config
+    if calls:
+        genotype_results(calls, config)
+    if peak_lists:
+        shared_peaks_section(peak_lists)
+
+
+def genotype_results(calls: list[Call], config: DistanceConfig) -> None:
     used = project().analysis_calls()
     st.caption(used_calls_text(calls, used))
 
@@ -186,11 +231,11 @@ def run() -> None:
     left, right = st.columns(2, gap="medium")
     with left:
         st.markdown("**Genetic distance between samples (PCoA)**")
-        pcoa_section(distances.matrix)
+        pcoa_section(distances.matrix, "pcoa_genotypes")
     with right:
         st.markdown("**Markers**")
         markers_section(used)
-    excluded = {m.marker for m in project().markers} - set(distances.included_markers)
+    excluded = {call.marker for call in calls} - set(distances.included_markers)
     if excluded:
         st.caption(f"Not used for distances: {', '.join(sorted(excluded))}.")
     with st.expander("Distance matrix"):

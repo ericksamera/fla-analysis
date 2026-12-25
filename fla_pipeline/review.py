@@ -15,7 +15,7 @@ from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.core.peak_binner import name_peaks, reading_range
 from fla_pipeline.core.peak_detector import channel_peaks
 from fla_pipeline.models.call import Call
-from fla_pipeline.models.genotype import GenotypeResult
+from fla_pipeline.models.genotype import TOO_MANY, GenotypeResult
 from fla_pipeline.models.peak import Peak
 from fla_pipeline.models.sample import Sample
 
@@ -28,6 +28,7 @@ MOST_SMALL_PEAKS = 6
 GOOD = "Good"
 CHECK = "Check"
 FAILED = "Failed"
+TOO_MANY_PEAKS = "Too many peaks"
 ACCEPTED = "Accepted"
 EDITED = "Edited"
 NO_CALL = "No call"
@@ -70,14 +71,14 @@ def call_status(
             return NO_CALL
         return ACCEPTED if result.alleles == automatic_alleles(result) else EDITED
     if not result.alleles:
-        return FAILED
+        return TOO_MANY_PEAKS if result.metadata.get(TOO_MANY) else FAILED
     return GOOD if result.confidence >= threshold else CHECK
 
 
 def needs_review(
     result: GenotypeResult, threshold: float = DEFAULT_REVIEW_THRESHOLD
 ) -> bool:
-    return call_status(result, threshold) in (CHECK, FAILED)
+    return call_status(result, threshold) in (CHECK, FAILED, TOO_MANY_PEAKS)
 
 
 def review_queue(

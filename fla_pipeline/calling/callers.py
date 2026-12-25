@@ -9,7 +9,7 @@ from typing import TypeVar
 from fla_pipeline.calling.evaluator import GenotypeEvaluator
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
-from fla_pipeline.models.genotype import GenotypeResult
+from fla_pipeline.models.genotype import TOO_MANY, GenotypeResult
 from fla_pipeline.models.peak import Peak
 
 DIPLOID_STRATEGY_REGISTRY: dict[str, type[BaseDiploidCaller]] = {}
@@ -106,6 +106,16 @@ class ProbabilisticCaller(BaseDiploidCaller):
                 f"Possible stutter: check the {peak.position:.0f} bp peak "
                 f"({ratio:.0%} of the {parent.position:.0f} bp peak)."
             )
+
+        if len(candidates) > 2:
+            result = GenotypeResult.no_call(
+                marker.marker,
+                self.name,
+                f"{len(peaks)} strong peaks, and at least {len(candidates)} of them "
+                "are not stutter. A diploid has at most 2 alleles.",
+            )
+            result.metadata[TOO_MANY] = len(candidates)
+            return result
 
         if len(candidates) == 1:
             pos = round(candidates[0].position)

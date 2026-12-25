@@ -185,9 +185,15 @@ def export_dialog() -> None:
         "Every call, with its status, reviewer and reasons",
     )
     used = current.analysis_calls()
+    if not used:
+        st.caption("Peak lists are not genotypes, so there is nothing for GenAlEx.")
+        return
     for name, exporter in EXPORTERS.items():
         button(name, exporter.export(used), exporter.filename, "Doubtful calls are 0")
-    left_out = sum(bool(c.alleles) for c in calls) - sum(bool(c.alleles) for c in used)
+    genotypes = current.calls_read_as("genotype")
+    left_out = sum(bool(c.alleles) for c in genotypes) - sum(
+        bool(c.alleles) for c in used
+    )
     if left_out:
         st.caption(
             f"{left_out} doubtful call{'s are' if left_out > 1 else ' is'} missing from "

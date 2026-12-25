@@ -8,6 +8,7 @@ import numpy as np
 
 from fla_pipeline.calling.callers import get_diploid_caller
 from fla_pipeline.calling.doubts import reasons_to_check
+from fla_pipeline.calling.peak_list import call_peak_list
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.fsa_loader import load_fsa
 from fla_pipeline.core.ladder import learn_ladder, sizes_for_ladder
@@ -22,7 +23,7 @@ from fla_pipeline.review import carry_over_reviews
 
 # Raise this when the same trace can give a different genotype than before, so that
 # saved projects ask to be called again.
-CALLING_RULES = 3
+CALLING_RULES = 4
 
 MOST_ALIGNMENT_ROUNDS = 4  # bins and shifts depend on each other
 
@@ -39,6 +40,8 @@ def call_marker(
     cfg = GlobalConfig(**marker.merged_with_global(config))
     if cfg.ploidy > 2:
         raise NotImplementedError("Polyploid genotype calling is not yet supported.")
+    if marker.lists_peaks:
+        return call_peak_list([*peaks, *small], marker, cfg)
 
     binned = bin_peaks(peaks, marker, cfg)
     binned.faint += [

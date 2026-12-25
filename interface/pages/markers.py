@@ -1,11 +1,14 @@
 """Set up markers, and check that their bins sit on their peaks."""
 
 import json
+from typing import Any
 
 import pandas as pd
 import streamlit as st
 
 from fla_pipeline.analysis.alleles import allele_summary, marker_peaks
+from fla_pipeline.analysis.shared_peaks import presence_table, shared_peaks
+from fla_pipeline.calling.peak_list import SMALLEST_SHARE
 from fla_pipeline.config import Ladder, MarkerConfig
 from interface.colors import MARKER_DYES
 from interface.components.files import add_files_dialog
@@ -14,6 +17,7 @@ from interface.session import (
     note_change,
     open_traces,
     project,
+    read_marker_as,
     recall,
     review_threshold,
     set_ploidy,
@@ -103,6 +107,11 @@ def edit_marker(marker: MarkerConfig) -> None:
         note_change()
         st.rerun()
 
+    if low < project().config.min_peak_position:
+        st.warning(
+            f"Peaks below {project().config.min_peak_position} bp are hidden, so they "
+            "are not read here either. You can change that in Calling settings."
+        )
     before = marker.model_dump()
     marker.channel = dye
     marker.repeat_unit = repeat
@@ -113,6 +122,132 @@ def edit_marker(marker: MarkerConfig) -> None:
     if marker.model_dump() != before:
         changed()
         st.rerun()
+
+
+def edit_reading(marker: MarkerConfig) -> None:
+    """Choose between a genotype and a peak list."""
+    names = {"genotype": "Genotype", "peaks": "Peak list"}
+    uid = marker.marker_uid
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        chosen = st.segmented_control(
+            "Read as",
+            list(names),
+            format_func=names.__getitem__,
+            default=marker.read_as,
+            key=f"read_as_{uid}_{marker.read_as}",
+            help="A genotype has one or two alleles. A peak list has any number, for "
+            "polyploids or a repeat found in many places. Switching undoes reviews of "
+            "this marker.",
+        )
+        if marker.lists_peaks:
+            most = st.number_input(
+                "Most alleles (0: any number)",
+                min_value=0,
+                value=marker.most_alleles or 0,
+                key=f"most_{uid}",
+                width=220,
+                help="For a polyploid, its ploidy. Samples with more go to review.",
+            )
+            if (most or None) != marker.most_alleles:
+                marker.most_alleles = most or None
+                changed()
+                st.rerun()
+    if chosen and chosen != marker.read_as:
+        read_marker_as(marker, chosen)
+        st.rerun()
+    if project().should_list_peaks(marker):
+        too_many, total = project().too_many_peaks(marker)
+        with st.container(border=True, horizontal=True, vertical_alignment="center"):
+            st.markdown(
+                f"**{too_many} of {total} samples have more than 2 strong peaks** · "
+                "This is probably not one diploid locus. You can list its peaks "
+                "instead, and compare samples by the peaks they share.",
+                width="stretch",
+            )
+            if st.button("Switch to a peak list", type="primary"):
+                read_marker_as(marker, "peaks")
+                st.rerun()
+
+
+PRESENT, UNSURE, ABSENT = "●", "?", "–"
+PRESENCE_STYLE = {
+    PRESENT: "background-color: rgba(35, 128, 90, 0.2)",
+    UNSURE: "background-color: rgba(245, 158, 11, 0.28)",
+}
+
+
+def open_row(key: str, sample_ids: list[str], marker_name: str) -> None:
+    cells = st.session_state[key]["selection"]["cells"]
+    if cells:
+        open_traces(sample_ids[cells[0][0]], marker_name)
+
+
+def peak_list_section(marker: MarkerConfig) -> None:
+    calls = [c for c in project().calls() if c.marker == marker.marker]
+    table = presence_table(calls)
+    shares = shared_peaks(table) * 100
+    if table.empty:
+        st.info("No peaks in this range yet.")
+        return
+    samples = project().samples
+    names = [samples[s].name for s in table.index]
+    alleles = [column[1] for column in table.columns.tolist()]
+    table.columns = pd.Index(list(map(str, alleles)))
+    shown = table.map(lambda v: UNSURE if pd.isna(v) else PRESENT if v else ABSENT)
+    shown.insert(0, "Sample", names)
+    shown["Peaks"] = [str(len(c.alleles)) for c in calls]
+
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown("**Peaks in each sample**", width="stretch")
+        st.download_button(
+            "Export (CSV)",
+            table.astype("Int64").set_axis(names).to_csv(index_label="Sample"),
+            file_name=f"{marker.marker}_peaks.csv",
+            mime="text/csv",
+            icon=":material/download:",
+        )
+    key = f"peak_list_{marker.marker_uid}"
+    st.dataframe(
+        shown.style.map(lambda v: PRESENCE_STYLE.get(v, "")),
+        key=key,
+        hide_index=True,
+        height="auto" if len(shown) <= 14 else 16 * 35 + 3,
+        column_config={"Sample": st.column_config.TextColumn(pinned=True)},
+        on_select=lambda: open_row(key, list(table.index), marker.marker),
+        selection_mode="single-cell",
+    )
+    st.caption(
+        f"{PRESENT} present: at least {project().config.min_peak_height:,} high and "
+        f"{SMALLEST_SHARE:.0%} of the sample's tallest peak · {UNSURE} unsure: only one "
+        f"of these, left out of comparisons · {ABSENT} absent. Select a sample to open "
+        "its trace."
+    )
+    if len(table) > 1:
+        st.markdown("**Shared peaks**")
+        columns = {s: st.column_config.Column(samples[s].name) for s in table.index}
+        shares.insert(0, "Sample", names)
+        st.dataframe(
+            shares.style.format("{:.0f}%", subset=list(table.index), na_rep="–").map(
+                share_color, subset=list(table.index)
+            ),
+            hide_index=True,
+            height="auto" if len(shares) <= 14 else 16 * 35 + 3,
+            column_config={
+                **columns,
+                "Sample": st.column_config.TextColumn(pinned=True),
+            },
+        )
+        st.caption(
+            "Peaks that two samples share, of all peaks that either one has. The "
+            "number of copies is not known, so Hardy-Weinberg, FST and heterozygosity "
+            "are not calculated for this marker."
+        )
+
+
+def share_color(percent: Any) -> str:
+    if pd.isna(percent):
+        return ""
+    return f"background-color: rgba(35, 128, 90, {max(0.0, percent - 30) / 160:.2f})"
 
 
 def set_bin_mode(marker: MarkerConfig, mode: str) -> None:
@@ -226,8 +361,18 @@ def calling_settings() -> None:
             step=100,
             key=f"height_{config.min_peak_height}",
         )
-        if height != config.min_peak_height:
+        shortest = st.number_input(
+            "Hide peaks below (bp)",
+            min_value=0,
+            value=config.min_peak_position,
+            step=10,
+            key=f"shortest_{config.min_peak_position}",
+            help="Leftover primers make tall, short peaks that are never alleles. The "
+            "trace itself does not change.",
+        )
+        if (height, shortest) != (config.min_peak_height, config.min_peak_position):
             config.min_peak_height = height
+            config.min_peak_position = shortest
             changed()
             st.rerun()
 
@@ -265,6 +410,10 @@ def run() -> None:
         )
         return
     edit_marker(marker)
+    edit_reading(marker)
+    if marker.lists_peaks:
+        peak_list_section(marker)
+        st.markdown("**Sizes and bins**")
     bins_section(marker)
 
 

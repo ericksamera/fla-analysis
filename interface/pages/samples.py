@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from fla_pipeline import review
-from fla_pipeline.models.call import genotype_text
+from fla_pipeline.models.call import short_text
 from interface.session import (
     note_change,
     open_traces,
@@ -18,6 +18,7 @@ from interface.viewer.actions import queue
 STATUS_STYLE = {
     review.GOOD: ("", ""),
     review.CHECK: ("? ", "background-color: rgba(245, 158, 11, 0.28)"),
+    review.TOO_MANY_PEAKS: ("⋯ ", "background-color: rgba(245, 158, 11, 0.28)"),
     review.FAILED: ("✕ ", "background-color: rgba(220, 38, 38, 0.2)"),
     review.ACCEPTED: ("✓ ", ""),
     review.EDITED: ("✎ ", ""),
@@ -120,7 +121,7 @@ def samples_table(sample_ids: list[str], statuses: dict[str, str]) -> None:
                 continue
             status = review.call_status(result, review_threshold())
             symbol, style[marker] = STATUS_STYLE[status]
-            row[marker] = symbol + genotype_text(result.alleles, "no call")
+            row[marker] = symbol + short_text(result)
         rows.append(row)
         styles.append(style)
     style_df = pd.DataFrame(styles)
@@ -137,7 +138,8 @@ def samples_table(sample_ids: list[str], statuses: dict[str, str]) -> None:
     text = "Select a genotype to open its trace."
     if markers:
         text += (
-            " ? to check · ✕ no peaks · ✓ accepted · ✎ edited · – reviewed as no call"
+            " ? to check · ⋯ too many peaks · ✕ no peaks · ✓ accepted · ✎ edited · "
+            "– reviewed as no call"
         )
     st.caption(text)
 

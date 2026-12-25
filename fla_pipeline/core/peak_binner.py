@@ -26,13 +26,21 @@ def reading_range(marker: MarkerConfig, config: GlobalConfig) -> tuple[float, fl
     return marker.bins[0] - margin, marker.bins[1] + margin
 
 
+def bin_reach(marker: MarkerConfig) -> float:
+    """How far from a bin's center a peak still belongs to it."""
+    if not marker.lists_peaks:
+        return ON_BIN
+    # A list only asks whether something is there, so peaks 1 bp apart count once.
+    return max(ON_BIN, min(SPLIT_DISTANCE, 0.3 * (marker.repeat_unit or 1)))
+
+
 def allele_name(size: float, marker: MarkerConfig) -> tuple[int, bool]:
     """The allele at a measured size, and whether it is on one of the bins."""
     ladder = marker.active_ladder
     if ladder is None:
         return round(size), True
     name, offset = ladder.bin_of(size)
-    if abs(offset) <= ON_BIN:
+    if abs(offset) <= bin_reach(marker):
         return name, True
     return name + round(offset), False
 

@@ -106,11 +106,15 @@ def test_pipeline_redetects_cached_traces_when_threshold_changes() -> None:
     )
     marker = MarkerConfig(marker="M", channel="VIC", repeat_unit=2, bins=(6, 12))
 
-    process_samples([sample], GlobalConfig(min_peak_height=2_000), [marker])
+    process_samples(
+        [sample], GlobalConfig(min_peak_height=2_000, min_peak_position=0), [marker]
+    )
     assert sample.marker_results is not None
     assert sample.marker_results["M"].alleles == []
 
-    process_samples([sample], GlobalConfig(min_peak_height=1_000), [marker])
+    process_samples(
+        [sample], GlobalConfig(min_peak_height=1_000, min_peak_position=0), [marker]
+    )
     assert sample.marker_results["M"].alleles == [8, 8]
     assert sample.peaks is not None
     assert [peak.intensity for peak in sample.peaks["VIC"]] == [1_500.0]
@@ -123,7 +127,7 @@ def test_pipeline_redetects_cached_traces_when_threshold_changes() -> None:
         ({100: 10_000, 98: 7_000}, [100, 100], True),
         ({100: 10_000, 98: 9_500}, [98, 100], False),
         ({100: 10_000, 98: 4_000, 110: 8_000}, [100, 110], False),
-        ({100: 10_000, 110: 9_500, 120: 9_000}, [100, 110], True),
+        ({100: 10_000, 110: 9_500, 120: 9_000}, [], True),
     ],
 )
 def test_probabilistic_caller_handles_stutter_and_extra_peaks(

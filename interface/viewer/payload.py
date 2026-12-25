@@ -7,10 +7,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from fla_pipeline import review
+from fla_pipeline.calling.peak_list import unsure_peaks
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
 from fla_pipeline.export.tables import markers_at
-from fla_pipeline.models.call import genotype_text
+from fla_pipeline.models.call import genotype_text, short_text
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
 from fla_pipeline.project import Project
@@ -79,7 +80,7 @@ def _sample_list(
         found = (sample.peaks or {}).items()
         peaks = sum(len(p) for dye, p in found if dye != "LIZ")
         if result:
-            note = genotype_text(result.alleles, "no call")
+            note = short_text(result)
         elif counts[sample_id]:
             note = f"{counts[sample_id]} to check"
         else:
@@ -137,7 +138,7 @@ def _marker_row(
         "dye": marker.channel,
         "low": marker.bins[0],
         "high": marker.bins[1],
-        "genotype": genotype_text(result.alleles) if result else "",
+        "genotype": short_text(result) if result else "",
         "status": review.call_status(result, threshold) if result else "",
         "toCheck": result is not None and review.needs_review(result, threshold),
     }
@@ -156,8 +157,17 @@ def _call(
     if review.automatic_call_changed(result):
         now = genotype_text(review.automatic_alleles(result))
         reasons.insert(0, f"The automatic call has changed since the review, to {now}.")
+    unsure = unsure_peaks(result)
+    too_many, total = project.too_many_peaks(marker)
     return {
         "marker": marker.marker,
+        "isList": marker.lists_peaks,
+        # Samples with too many peaks, if a peak list would suit this marker better.
+        "offer": (
+            {"count": too_many, "of": total}
+            if project.should_list_peaks(marker)
+            else None
+        ),
         "dye": marker.channel,
         "low": marker.bins[0],
         "high": marker.bins[1],
@@ -181,7 +191,8 @@ def _call(
                 "allele": name,
                 "size": peak.position,
                 "height": round(peak.intensity),
-                "ignored": peak.ignored,
+                "ignored": peak.ignored
+                or ("small beside the tallest peak" if name in unsure else ""),
             }
             for name, peak in review.candidate_peaks(
                 sample, marker, project.config
@@ -229,7 +240,7 @@ def _others(
             {
                 "id": call.sample_id,
                 "name": call.sample_name,
-                "genotype": genotype_text(call.alleles),
+                "genotype": short_text(call.result),
                 "x": np.round(trace.smap[window], 2).tolist(),
                 "y": _whole(trace.channels[marker.channel][window]),
             }

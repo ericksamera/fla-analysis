@@ -11,6 +11,7 @@ from fla_pipeline.models.genotype import GenotypeResult
 from interface.session import (
     note_change,
     project,
+    read_marker_as,
     recall,
     review_threshold,
     set_notices,
@@ -81,7 +82,8 @@ def _review(action: Mapping[str, Any]) -> None:
         return
     alleles = [int(allele) for allele in action["alleles"]]
     ploidy = project().config.ploidy
-    if len(alleles) not in (0, ploidy):
+    marker = next(m for m in project().markers if m.marker == action["marker"])
+    if not marker.lists_peaks and len(alleles) not in (0, ploidy):
         raise ValueError(f"choose {ploidy} allele{'s' if ploidy > 1 else ''}.")
 
     waiting = queue()
@@ -143,6 +145,7 @@ def _genotype(action: Mapping[str, Any]) -> None:
         channel=action["dye"],
         repeat_unit=int(action["repeat"]),
         bins=(int(action["low"]), int(action["high"])),
+        read_as=action.get("readAs", "genotype"),
     )
     project().add_marker(marker)
     note_change()
@@ -150,7 +153,14 @@ def _genotype(action: Mapping[str, Any]) -> None:
     show_in_viewer(viewed()[0], marker.marker)
 
 
+def _list_peaks(action: Mapping[str, Any]) -> None:
+    """Read a marker as a peak list, because one locus can't explain its peaks."""
+    marker = next(m for m in project().markers if m.marker == action["marker"])
+    read_marker_as(marker, "peaks")
+
+
 _ACTIONS = {
+    "list_peaks": _list_peaks,
     "go": _go,
     "step": _step,
     "next": _next,

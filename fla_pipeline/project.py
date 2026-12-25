@@ -10,10 +10,10 @@ from fla_pipeline.analysis.distance import is_usable
 from fla_pipeline.config import DistanceConfig, GlobalConfig, MarkerConfig
 from fla_pipeline.config.version import __VERSION__
 from fla_pipeline.models.call import Call
-from fla_pipeline.models.genotype import GenotypeResult
+from fla_pipeline.models.genotype import TOO_MANY, GenotypeResult
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.pipeline import CALLING_RULES, process_samples
-from fla_pipeline.review import automatic_alleles
+from fla_pipeline.review import automatic_alleles, reset_review
 
 
 class CallSettings(BaseModel):
@@ -109,8 +109,17 @@ class Project:
             if sample.marker_results and name in sample.marker_results
         ]
 
+    def calls_read_as(self, read_as: str) -> list[Call]:
+        """Calls of markers read as "genotype", or as "peaks"."""
+        names = {m.marker for m in self.markers if m.read_as == read_as}
+        return [call for call in self.calls() if call.marker in names]
+
     def analysis_calls(self) -> list[Call]:
-        """The calls every statistic and export uses. Those left out are blank."""
+        """The genotypes every statistic and export uses. Those left out are blank.
+
+        Peak lists are not genotypes, so they are compared in their own way; see
+        analysis/shared_peaks.py.
+        """
         return [
             (
                 call
@@ -120,7 +129,7 @@ class Project:
                     result=GenotypeResult.no_call(call.marker, "", "Left out"),
                 )
             )
-            for call in self.calls()
+            for call in self.calls_read_as("genotype")
         ]
 
     # --- Markers ---
@@ -161,6 +170,30 @@ class Project:
                 }
                 sample.marker_results[name].marker = name
 
+    def read_marker_as(self, marker: MarkerConfig, read_as: str) -> None:
+        """Switch between genotypes and peak lists.
+
+        A reviewed genotype says nothing about a list, or the other way around, so
+        reviews are undone. Their history is kept.
+        """
+        marker.read_as = read_as  # type: ignore[assignment]  # checked by pydantic
+        for sample in self.samples.values():
+            result = (sample.marker_results or {}).get(marker.marker)
+            if result:
+                reset_review(result)
+
+    def too_many_peaks(self, marker: MarkerConfig) -> tuple[int, int]:
+        """Samples with more peaks than a genotype can hold, and all with peaks."""
+        results = [c.result for c in self.calls() if c.marker == marker.marker]
+        too_many = sum(bool(r.metadata.get(TOO_MANY)) for r in results)
+        clear = sum(bool(automatic_alleles(r)) for r in results)
+        return too_many, too_many + clear
+
+    def should_list_peaks(self, marker: MarkerConfig) -> bool:
+        """Whether one locus can't explain what this marker shows in most samples."""
+        too_many, total = self.too_many_peaks(marker)
+        return not marker.lists_peaks and too_many >= 2 and 2 * too_many >= total
+
     # --- Populations ---
 
     @property
@@ -188,6 +221,11 @@ class Project:
     def from_dict(data: dict[str, Any]) -> "Project":
         file = ProjectFile.model_validate(data)
         samples = [Sample.from_dict(item) for item in file.samples]
+        rules = file.called_with.rules if file.called_with else 0
+        if rules < 4 and file.global_config.min_peak_position == 5:
+            # The old default, which nobody could change in the app.
+            default = GlobalConfig.model_fields["min_peak_position"].default
+            file.global_config.min_peak_position = default
         return Project(
             samples={sample.sample_id: sample for sample in samples},
             markers=file.marker_list,
