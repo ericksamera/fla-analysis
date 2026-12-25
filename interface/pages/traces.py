@@ -3,6 +3,7 @@
 import streamlit as st
 
 from fla_pipeline.config.version import __VERSION__
+from interface.components.autosave import unsaved_work
 from interface.components.files import add_files, empty_pickers, file_pickers
 from interface.session import project, review_threshold, viewed, views_standard
 from interface.viewer.actions import queue, sizing_draft
@@ -39,10 +40,11 @@ STEPS = (
 def splash() -> None:
     st.title("FLAre")
     st.markdown("**Fragment analysis, from trace to genotype**")
+    unsaved_work()
     with st.container(border=True):
         files = file_pickers("splash")
         st.caption(
-            "A saved project or a marker list (.json) can be dropped here too. Files "
+            "A saved project (.zip) or a marker list (.json) can be dropped here too. Files "
             "without sizes are sized from their GeneScan 500 or 600 LIZ standard."
         )
     if project().markers:
@@ -54,7 +56,9 @@ def splash() -> None:
         empty_pickers()
         st.rerun()
     st.caption(
-        "Reloading the page clears the session, so save your project before you leave."
+        "Your files are only held in memory while you work, and are not stored on the "
+        "server. Unsaved work is kept in this browser for 14 days and offered here. "
+        "Save the project to keep it, or to use it elsewhere."
     )
     for column, (icon, title, text) in zip(st.columns(4), STEPS):
         with column, st.container(border=True, height="stretch"):

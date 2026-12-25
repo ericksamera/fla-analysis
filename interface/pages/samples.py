@@ -386,7 +386,7 @@ def run() -> None:
         st.info("No samples yet. Add .fsa files first.")
         return
     waiting = queue()
-    st.subheader("This session")
+    st.subheader(project().name or "This session")
     parts = [plural(len(samples), "sample")]
     if project().pools:
         count = len(set(project().joined().first.values()))

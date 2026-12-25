@@ -14,6 +14,15 @@ from fla_pipeline.core.fsa_loader import load_fsa
 from fla_pipeline.export import EXPORTERS
 from fla_pipeline.export.tables import peak_table, review_table
 from fla_pipeline.pipeline import new_sample
+from fla_pipeline.project_file import (
+    file_name,
+    is_project_zip,
+    read_zip,
+    suggest_name,
+    traces_in_zip,
+    write_zip,
+)
+from interface.components.autosave import WAITING, forget_autosave
 from interface.session import (
     load_project,
     note_change,
@@ -23,7 +32,8 @@ from interface.session import (
     set_notices,
 )
 
-FILE_TYPES = ["fsa", "json"]
+MANY_FILES = 400  # about 180 MB of memory, on a server that others use too
+FILE_TYPES = ["fsa", "zip", "json"]
 
 
 def _read_json(file: Any) -> Any:
@@ -35,10 +45,16 @@ def _is_json(file: Any) -> bool:
     return Path(file.name).suffix.lower() == ".json"
 
 
+def _is_zip(file: Any) -> bool:
+    return Path(file.name).suffix.lower() == ".zip"
+
+
 def replaces_project(files: Sequence[Any]) -> bool:
     """Whether adding these files would close the project that is open."""
     if not project().samples:
         return False
+    if any(_is_zip(file) and is_project_zip(file) for file in files):
+        return True
     for file in filter(_is_json, files):
         try:
             if isinstance(_read_json(file), dict):
@@ -54,11 +70,20 @@ def add_files(files: Sequence[Any]) -> list[str]:
     Returns what went wrong. Files that can be used are added all the same.
     """
     problems: list[str] = []
+    found: list[Any] = []  # traces from ZIP files
     before = set(project().samples)
     # A project replaces everything, so open it before adding to it.
-    for file in filter(_is_json, files):
+    for file in files:
+        if not (_is_json(file) or _is_zip(file)):
+            continue
         try:
-            data = _read_json(file)
+            if _is_zip(file) and not is_project_zip(file):
+                traces = traces_in_zip(file)
+                if not traces:
+                    raise ValueError("it holds no project and no .fsa files.")
+                found += traces
+                continue
+            data = read_zip(file) if _is_zip(file) else _read_json(file)
             if isinstance(data, dict):
                 load_project(data)
                 before = set(project().samples)
@@ -73,10 +98,16 @@ def add_files(files: Sequence[Any]) -> list[str]:
         except Exception as error:
             problems.append(f"{file.name} could not be opened: {error}")
 
-    for file in files:
+    for file in [*files, *found]:
         if Path(file.name).suffix.lower() == ".fsa":
             problems += _add_sample(file)
     added = set(project().samples) - before
+    if added and len(project().samples) > MANY_FILES:
+        problems.append(
+            f"{len(project().samples)} files is a lot for one project in a browser. If "
+            "FLAre gets slow, run it on your own computer: "
+            "https://github.com/ericksamera/fla-analysis"
+        )
     if added:
         note_change()
         project().use_sample_list(only=added)
@@ -137,8 +168,8 @@ def empty_pickers() -> None:
 def add_files_dialog() -> None:
     files = file_pickers("add")
     st.caption(
-        "Traces (.fsa) are added to this session. A marker list (.json) replaces the "
-        "markers, and a saved project (.json) replaces everything."
+        "Traces (.fsa, or a ZIP file of them) are added to this session. A marker list "
+        "(.json) replaces the markers, and a saved project replaces everything."
     )
     if replaces_project(files):
         st.warning("This closes the project that is open. Save it first to keep it.")
@@ -149,23 +180,86 @@ def add_files_dialog() -> None:
         st.rerun()
 
 
-def save_project_button() -> None:
-    unsaved = st.session_state.get("unsaved_changes", 0)
-    text = "Save project"
-    if unsaved:
-        text += f" ({unsaved} change{'s' if unsaved > 1 else ''} not saved yet)"
-    st.download_button(
-        "",
-        # Built only when clicked, because the traces can be large.
-        data=project().to_json,
-        file_name="fla_session.json",
-        mime="application/json",
+def _saved(name: str) -> None:
+    project().name = name
+    st.session_state["unsaved_changes"] = 0
+
+
+def save_project_button(label: str, key: str, name: str, **kwargs: Any) -> bool:
+    """Download the project. The file is only made when the button is clicked."""
+    current = project()
+
+    def data() -> bytes:
+        return write_zip(current)
+
+    return st.download_button(
+        label,
+        data=data,
+        file_name=file_name(name),
+        mime="application/zip",
         icon=":material/save:",
-        help=text,
-        type="primary" if unsaved else "tertiary",
-        key="rail_save",
-        on_click=lambda: st.session_state.update({"unsaved_changes": 0}),
+        key=key,
+        on_click=_saved,
+        args=(name,),
+        **kwargs,
     )
+
+
+def name_project() -> str:
+    """Ask for a name, starting from the name of the plate."""
+    name = st.text_input(
+        "Project name", value=project().name or suggest_name(project()), key="name"
+    ).strip()
+    return name or "FLAre project"
+
+
+def rail_save() -> None:
+    """Save at once if the project has a name, and otherwise ask for one."""
+    unsaved = st.session_state.get("unsaved_changes", 0)
+    kind: Any = "primary" if unsaved else "tertiary"
+    changes = f"{unsaved} change{'' if unsaved == 1 else 's'} not saved yet"
+    name = project().name
+    if name:
+        text = f"Save {file_name(name)}" + (f" ({changes})" if unsaved else "")
+        save_project_button("Save", "rail_save", name, type=kind, help=text)
+    elif st.button(
+        "Save",
+        icon=":material/save:",
+        type=kind,
+        key="rail_save",
+        help=changes if unsaved else "Save project",
+    ):
+        save_dialog()
+
+
+@st.dialog("Save project", width="small")
+def save_dialog() -> None:
+    name = name_project()
+    if save_project_button(
+        "Save project", "dialog_save", name, type="primary", width="stretch"
+    ):
+        st.rerun()
+    st.caption(
+        f"Downloads {file_name(name)}, with the traces, markers, genotypes and "
+        "reviews. Next time, Save uses this name at once."
+    )
+
+
+@st.dialog("Open project", width="small", on_dismiss=empty_pickers)
+def open_dialog() -> None:
+    nonce = st.session_state.get("files_nonce", 0)
+    file = st.file_uploader(
+        "A project saved by FLAre (.zip, or .json from before)",
+        type=["zip", "json"],
+        key=f"open_{nonce}",
+    )
+    if file and replaces_project([file]) and st.session_state.get("unsaved_changes"):
+        st.warning("The project that is open has changes that are not saved.")
+    if st.button("Open", type="primary", disabled=file is None):
+        with st.spinner("Opening..."):
+            add_files([file])
+        empty_pickers()
+        st.rerun()
 
 
 @st.dialog("Export", width="small")
@@ -176,6 +270,12 @@ def export_dialog() -> None:
         )
 
     current = project()
+    name = name_project()
+    if save_project_button(
+        "Whole project (ZIP)", "export_save", name, type="primary", width="stretch"
+    ):
+        st.rerun()
+    st.caption("To go on later or on another computer. The files below are for others.")
     peaks = peak_table(list(current.samples.values()), current.markers)
     button("Peaks (CSV)", peaks.to_csv(index=False), "fla_peaks.csv", "All samples")
     calls = current.calls()
@@ -215,7 +315,11 @@ def clear_dialog() -> None:
         st.markdown("Some changes are **not saved** yet.")
     with st.container(horizontal=True):
         if st.button("Clear session", type="primary", key="confirm_clear"):
+            forget_autosave()
+            waiting = st.session_state.get(WAITING)  # the browser still has to hear
             st.session_state.clear()
+            if waiting:
+                st.session_state[WAITING] = waiting
             st.rerun()
         if st.button("Cancel"):
             st.rerun()

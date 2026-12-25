@@ -1,11 +1,13 @@
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage
 
+from interface.components.autosave import autosave
 from interface.components.files import (
     add_files_dialog,
     clear_dialog,
     export_dialog,
-    save_project_button,
+    open_dialog,
+    rail_save,
 )
 from interface.session import initialize_session_state, project, show_notices
 
@@ -20,33 +22,40 @@ OLDEST_STREAMLIT = (1, 68)  # as in pyproject.toml
 LAYOUT = """
 <style>
 [data-testid='stMainBlockContainer'] {padding: 68px 24px 12px 8px}
+.st-key-rail button {width: 52px; min-height: 46px; padding: 4px 0}
+.st-key-rail button > div, .st-key-rail button > div > span
+  {display: flex; flex-direction: column; align-items: center; gap: 1px}
+.st-key-rail button p {font-size: 12px}
 </style>
 """
 
 
 def rail() -> None:
-    """Session tools beside every page, as icons with tooltips."""
+    """Session tools beside every page."""
     has_files = bool(project().samples)
-    if st.button(
-        "", icon=":material/add:", help="Add files", type="tertiary", key="rail_add"
-    ):
-        add_files_dialog()
-    if has_files:
-        save_project_button()
-        if st.button(
-            "",
-            icon=":material/download:",
-            help="Export peaks and genotypes",
+
+    def tool(label: str, icon: str, about: str, disabled: bool = False) -> bool:
+        return st.button(
+            label,
+            icon=f":material/{icon}:",
+            help=about,
             type="tertiary",
-            key="rail_export",
-        ):
+            key=f"rail_{label.lower()}",
+            disabled=disabled,
+        )
+
+    if tool("Add", "add", "Add .fsa files or a marker list"):
+        add_files_dialog()
+    if tool("Open", "folder_open", "Open a saved project"):
+        open_dialog()
+    if has_files:
+        rail_save()
+        if tool("Export", "download", "Peaks, genotypes and files for other programs"):
             export_dialog()
-    if st.button(
-        "",
-        icon=":material/delete_sweep:",
-        help="Clear session",
-        type="tertiary",
-        key="rail_clear",
+    if tool(
+        "Clear",
+        "delete_sweep",
+        "Clear session",
         disabled=not (has_files or project().markers),
     ):
         clear_dialog()
@@ -99,11 +108,16 @@ def main() -> None:
     st.logo("🔥", size="large")
     st.html(LAYOUT)
     with st.container(horizontal=True, gap="small"):
-        with st.container(width=44, gap="xsmall", horizontal_alignment="center"):
+        with st.container(
+            width=52, gap="xsmall", horizontal_alignment="center", key="rail"
+        ):
             rail()
         with st.container():
             show_notices()
             current_page.run()
+    # The start page talks to the browser itself.
+    if project().samples:
+        autosave()
 
 
 if __name__ == "__main__":

@@ -56,6 +56,7 @@ class ProjectFile(BaseModel):
     distance_config: DistanceConfig | None = None
     called_with: CallSettings | None = None
     sample_list: dict[str, str] = {}
+    name: str = ""
 
 
 @dataclass
@@ -66,6 +67,7 @@ class Project:
     distance_config: DistanceConfig = field(default_factory=DistanceConfig)
     called_with: CallSettings | None = None
     sample_list: dict[str, str] = field(default_factory=dict)  # population by name
+    name: str = ""
 
     # --- Calling ---
 
@@ -272,21 +274,21 @@ class Project:
 
     # --- Saving ---
 
+    def to_dict(self, signals: bool = True) -> dict[str, Any]:
+        """Everything in the project, or without the large signals of the traces."""
+        return {
+            "version": __VERSION__,
+            "name": self.name,
+            "samples": [s.to_dict(signals) for s in self.samples.values()],
+            "marker_list": [m.model_dump() for m in self.markers],
+            "global_config": self.config.model_dump(),
+            "distance_config": self.distance_config.model_dump(),
+            "sample_list": self.sample_list,
+            "called_with": self.called_with.model_dump() if self.called_with else None,
+        }
+
     def to_json(self) -> str:
-        return json.dumps(
-            {
-                "version": __VERSION__,
-                "samples": [s.to_dict() for s in self.samples.values()],
-                "marker_list": [m.model_dump() for m in self.markers],
-                "global_config": self.config.model_dump(),
-                "distance_config": self.distance_config.model_dump(),
-                "sample_list": self.sample_list,
-                "called_with": (
-                    self.called_with.model_dump() if self.called_with else None
-                ),
-            },
-            separators=(",", ":"),
-        )
+        return json.dumps(self.to_dict(), separators=(",", ":"))
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> "Project":
@@ -304,4 +306,5 @@ class Project:
             distance_config=file.distance_config or DistanceConfig(),
             called_with=file.called_with,
             sample_list=file.sample_list,
+            name=file.name,
         )

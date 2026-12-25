@@ -49,15 +49,21 @@ class Trace:
     def is_sized(self) -> bool:
         return len(self.smap) > 0
 
-    def to_dict(self) -> dict[str, Any]:
+    def signals_to_dict(self) -> dict[str, Any]:
+        """The large part, which only changes if the trace is sized again."""
+        return {
+            "smap": self.measured_sizes.tolist(),
+            "channels": {k: _to_json_list(v) for k, v in self.channels.items()},
+        }
+
+    def to_dict(self, signals: bool = True) -> dict[str, Any]:
         return {
             "name": self.name,
-            "smap": self.measured_sizes.tolist(),
             "well": self.well,
             "plate": self.plate,
             "size_shift": self.size_shift,
             "sizing": self.sizing.to_dict() if self.sizing else None,
-            "channels": {k: _to_json_list(v) for k, v in self.channels.items()},
+            **(self.signals_to_dict() if signals else {}),
         }
 
     @staticmethod

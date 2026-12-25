@@ -27,7 +27,7 @@ class Sample:
     repeat_of: str = ""  # the sample_id of the first run of the same sample
     expected: dict[str, list[int]] = field(default_factory=dict)  # of a control
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, signals: bool = True) -> dict[str, Any]:
         return {
             "sample_id": self.sample_id,
             "file_path": self.file_path,
@@ -37,7 +37,7 @@ class Sample:
             "pool": self.pool,
             "repeat_of": self.repeat_of,
             "expected": self.expected,
-            "fsa_data": self.trace.to_dict() if self.trace else None,
+            "fsa_data": self.trace.to_dict(signals) if self.trace else None,
             "peaks": (
                 {k: [p.to_dict() for p in v] for k, v in self.peaks.items()}
                 if self.peaks is not None

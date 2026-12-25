@@ -5,3 +5,7 @@ primaryColor = "#d63636"
 
 [theme.dark]
 primaryColor = "#d63636"
+
+# Hides the Deploy button and developer menu.
+[client]
+toolbarMode = "minimal"

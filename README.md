@@ -20,6 +20,21 @@ fla-call sample.fsa --markers markers.json --output result.json
 Sizes in a `.fsa` file are used if they fit its size standard. Otherwise FLAre sizes the
 file itself from GeneScan 500 LIZ, 600 LIZ or your own list of sizes.
 
+## Projects
+
+**Save** downloads the project as a ZIP file, which **Open** reads on any computer. Unsaved
+work is also kept in the browser it was made in, for 14 days. The server stores nothing.
+
+## Hosting it on Streamlit Community Cloud
+
+1. Push this repository to GitHub.
+2. On [share.streamlit.io](https://share.streamlit.io), create an app from it with
+   `streamlit_app.py` as the main file. Under advanced settings, choose Python 3.13.
+
+Every push to that branch updates the app. That restarts it, as does sleeping when nobody
+uses it, but people can then continue from what their browser kept. A file takes about
+0.5 MB of memory while someone has it open.
+
 ## File names
 
 Name samples `Sample_Pool`, such as `BBM-003_POOL1`. What the instrument adds behind it, like
@@ -59,6 +74,8 @@ are in the marker table and the sample list, which the project keeps for the nex
 | The size standard view                             | `interface/viewer/standard.js`      |
 | What the trace viewer is given, and can change     | `payload.py`, `actions.py`          |
 | Opening, saving and exporting files                | `interface/components/`             |
+| What a project file and an autosave hold           | `fla_pipeline/project_file.py`      |
+| Keeping unsaved work in the browser                | `autosave.py`, `autosave.js`        |
 | Plots                                              | `interface/plotting/`               |
 | What the app remembers between clicks              | `interface/session.py`              |
 
