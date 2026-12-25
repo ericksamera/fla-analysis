@@ -3,8 +3,8 @@
 The work itself is one `Project`. The other keys only describe the screen.
 """
 
-from collections.abc import Iterable
-from typing import Any
+from collections.abc import Callable, Iterable
+from typing import Any, TypeVar
 
 import streamlit as st
 
@@ -15,6 +15,7 @@ from fla_pipeline.project import Project
 from fla_pipeline.review import DEFAULT_REVIEW_THRESHOLD
 
 SUPPORTED_PLOIDY = (1, 2)
+T = TypeVar("T")
 
 
 def initialize_session_state() -> None:
@@ -180,3 +181,15 @@ def _outdated_notice() -> None:
                 "Call again to update them. Your reviews will be kept."
             )
             st.button("Call again", type="primary", on_click=recall)
+
+
+# --- What the app does not work out twice ---
+
+
+def worked_out(name: str, depends_on: object, work: Callable[[], T]) -> T:
+    """A result that is only worked out again when what it depends on has changed."""
+    kept = st.session_state.setdefault("worked_out", {})
+    signature = repr(depends_on)
+    if name not in kept or kept[name][0] != signature:
+        kept[name] = (signature, work())
+    return kept[name][1]

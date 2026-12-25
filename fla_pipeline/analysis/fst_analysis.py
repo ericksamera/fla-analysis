@@ -1,45 +1,40 @@
-from collections import Counter, defaultdict
+"""FST between populations, corrected for the number of samples.
 
-import pandas as pd
+Weir and Cockerham (1984). Slightly negative values are normal and mean no difference.
+"""
 
-from fla_pipeline.models.call import Call
+import numpy as np
+
+from fla_pipeline.analysis.allele_counts import AlleleCounts
 
 
-def _heterozygosity(frequencies: dict[int, float]) -> float:
-    return 1 - sum(f**2 for f in frequencies.values())
+def fst_parts(counts: AlleleCounts, rows: list[int] | None = None) -> tuple[float, ...]:
+    """Variance between populations and in all, which add up over markers.
 
-
-def calculate_fst_per_marker(calls: list[Call]) -> pd.DataFrame:
+    `rows` picks populations. Both are empty if fewer than two of them have genotypes.
     """
-    Calculates per-marker FST using the classic Nei 1973 definition:
-    FST = (HT - HS) / HT
-    where:
-      - HT is total expected heterozygosity (global allele frequencies)
-      - HS is mean expected heterozygosity within subpopulations
-    Every population counts equally, however many samples it has.
-    """
-    alleles: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
-    for call in calls:
-        # Failed calls and haploid genotypes cannot contribute.
-        if len(call.alleles) == 2:
-            alleles[call.marker][call.population] += call.alleles
+    chosen = np.arange(len(counts.samples)) if rows is None else np.array(rows)
+    chosen = chosen[counts.samples[chosen] > 0]
+    n = counts.samples[chosen]
+    r = len(chosen)
+    if r < 2 or n.mean() <= 1:
+        return np.nan, np.nan
+    p = counts.frequencies[chosen]
+    h = counts.heterozygotes[chosen] / n[:, None]
+    mean, total = n.mean(), n.sum()
+    size = (total - (n**2).sum() / total) / (r - 1)
+    average = n @ p / total
+    spread = n @ (p - average) ** 2 / ((r - 1) * mean)
+    mixed = n @ h / total
+    within = average * (1 - average) - (r - 1) / r * spread
+    between = mean / size * (spread - (within - mixed / 4) / (mean - 1))
+    samples = (
+        mean / (mean - 1) * (within - (2 * mean - 1) / (4 * mean) * mixed)
+    )  # between samples in a population
+    return float(between.sum()), float((between + samples + mixed / 2).sum())
 
-    results = []
-    for marker, by_population in sorted(alleles.items()):
-        frequencies = [
-            {a: n / len(found) for a, n in Counter(found).items()}
-            for _, found in sorted(by_population.items())
-        ]
-        overall: dict[int, float] = defaultdict(float)
-        for population in frequencies:
-            for allele, frequency in population.items():
-                overall[allele] += frequency / len(frequencies)
 
-        ht = _heterozygosity(overall)
-        hs = sum(map(_heterozygosity, frequencies)) / len(frequencies)
-        fst = (ht - hs) / ht if ht > 0 else 0.0
-        results.append({"Marker": marker, "FST": fst, "HT": ht, "HS": hs})
-
-    return pd.DataFrame(results, columns=["Marker", "FST", "HT", "HS"]).sort_values(
-        "FST", ascending=False
-    )
+def fst(markers: list[AlleleCounts]) -> float | None:
+    """FST over these markers, or None if it can't be measured."""
+    between, total = np.nansum([(0.0, 0.0), *map(fst_parts, markers)], axis=0)
+    return float(between / total) if total > 0 else None

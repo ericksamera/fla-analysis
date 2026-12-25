@@ -80,7 +80,7 @@ def test_null_optional_sample_containers_can_be_loaded() -> None:
 
 
 def test_distance_settings_survive_a_project_round_trip() -> None:
-    distance = DistanceConfig(metric="bruvo", debug_mode=True, min_confidence=0.6)
+    distance = DistanceConfig(metric="bruvo", min_confidence=0.6)
     saved = Project(distance_config=distance).to_json()
     assert Project.from_dict(json.loads(saved)).distance_config == distance
 
@@ -96,7 +96,7 @@ def test_legacy_distance_settings_remain_loadable() -> None:
             "marker_exclusion_enabled": False,
         }
     )
-    assert config.metric == "allele_match"
+    assert config.metric == "shared_alleles"
     assert not config.confidence_filter_enabled
     assert not config.marker_exclusion_enabled
 

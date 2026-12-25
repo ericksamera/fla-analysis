@@ -188,10 +188,13 @@ def export_dialog() -> None:
     )
     used = current.analysis_calls()
     if not used:
-        st.caption("Peak lists are not genotypes, so there is nothing for GenAlEx.")
+        st.caption(
+            f"Peak lists are not genotypes, so there is nothing for "
+            f"{', '.join(EXPORTERS)}."
+        )
         return
     for name, exporter in EXPORTERS.items():
-        button(name, exporter.export(used), exporter.filename, "Doubtful calls are 0")
+        button(name, exporter.export(used), exporter.filename, exporter.about)
     genotypes = current.calls_read_as("genotype")
     left_out = sum(bool(c.alleles) for c in genotypes) - sum(
         bool(c.alleles) for c in used

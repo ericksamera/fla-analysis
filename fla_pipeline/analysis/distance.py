@@ -1,85 +1,180 @@
+"""Genetic distance between samples, and between populations.
+
+Each marker's share in a distance is kept apart, so that a tree can be tested by
+resampling the markers.
+"""
+
+import itertools
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import linear_sum_assignment
 
-from fla_pipeline.analysis.metrics.base import BaseDistanceMetric
-from fla_pipeline.analysis.metrics.bruvo import BruvoDistanceMetric
-from fla_pipeline.analysis.metrics.nei import NeiDistanceMetric
-from fla_pipeline.config import DistanceConfig
-from fla_pipeline.config.marker_config import MarkerConfig
+from fla_pipeline.analysis.allele_counts import (
+    AlleleCounts,
+    count_alleles,
+    population_names,
+)
+from fla_pipeline.analysis.fst_analysis import fst_parts
+from fla_pipeline.config import DistanceConfig, MarkerConfig
+from fla_pipeline.models.call import Call
 from fla_pipeline.models.genotype import GenotypeResult
-
-# Metric registry
-DISTANCE_REGISTRY: dict[str, type[BaseDistanceMetric]] = {
-    "bruvo": BruvoDistanceMetric,
-    "nei": NeiDistanceMetric,
-    # etc.
-}
 
 
 @dataclass(frozen=True)
-class DistanceResult:
-    matrix: pd.DataFrame
-    included_markers: list[str]
-    log: list[str]  # filled only in debug mode
+class Distances:
+    names: list[str]  # sample ids or populations
+    markers: list[str]  # the ones used
+    # Distances if each marker counts this many times. A pair is empty or infinite if
+    # it can't be compared.
+    weighted: Callable[[np.ndarray], np.ndarray]
+
+    @property
+    def matrix(self) -> pd.DataFrame:
+        values = self.weighted(np.ones(len(self.markers)))
+        return pd.DataFrame(values, index=self.names, columns=self.names)
 
 
-def compute_distances(
-    genotypes: dict[str, dict[str, GenotypeResult]],
-    markers: dict[str, MarkerConfig],
-    config: DistanceConfig,
-) -> DistanceResult:
-    """Average distance between samples. `genotypes` is sample -> marker -> call."""
-    samples = sorted(genotypes)
-    metric_cls = DISTANCE_REGISTRY.get(config.metric)
-    if not metric_cls:
-        raise ValueError(f"Unknown distance metric: {config.metric}")
-    metric: BaseDistanceMetric = metric_cls(debug=config.debug_mode)
+# --- Between samples ---
 
-    # Filter once per marker, not once per pair of samples.
-    usable: dict[str, dict[str, GenotypeResult]] = {}
-    for marker in sorted(markers):
-        calls = {
-            sample: results[marker]
-            for sample, results in genotypes.items()
-            if marker in results and is_usable(results[marker], config)
-        }
-        enough = (
-            not config.marker_exclusion_enabled or len(calls) >= config.min_sample_count
-        )
-        if calls and enough:
-            usable[marker] = calls
+
+def bruvo(first: list[int], second: list[int], repeat: float) -> float:
+    """How many repeats apart two genotypes are, from 0 to 1 (Bruvo and others, 2004).
+
+    If one has fewer alleles, its own are repeated in the way that fits best.
+    """
+    few, many = sorted((first, second), key=len)
+    best = np.inf
+    for extra in itertools.combinations_with_replacement(few, len(many) - len(few)):
+        steps = np.abs(np.subtract.outer([*few, *extra], many)) / repeat
+        costs = 1 - 2.0**-steps  # not rounded: alleles can sit between whole repeats
+        best = min(best, float(costs[linear_sum_assignment(costs)].mean()))
+    return best
+
+
+def shared_alleles(first: list[int], second: list[int], repeat: float = 1) -> float:
+    """1 minus the share of alleles in common (Bowcock and others, 1994)."""
+    in_common = (Counter(first) & Counter(second)).total()
+    return 1 - in_common / max(len(first), len(second))
+
+
+SAMPLE_METRICS: dict[str, Callable[[list[int], list[int], float], float]] = {
+    "bruvo": bruvo,
+    "shared_alleles": shared_alleles,
+}
+
+
+def sample_distances(
+    calls: list[Call], markers: list[MarkerConfig], config: DistanceConfig
+) -> Distances:
+    """Distances averaged over markers, between samples with any usable genotype.
+
+    Samples without a marker in common are placed at the largest distance, 1.
+    """
+    usable = [call for call in calls if is_usable(call.result, config)]
+    samples = sorted({call.sample_id for call in usable})
+    place = {sample: i for i, sample in enumerate(samples)}
+    metric = SAMPLE_METRICS[config.metric]
+    names, values, known = [], [], []
+    for marker in sorted(markers, key=lambda m: m.marker):
+        found = {place[c.sample_id]: c for c in usable if c.marker == marker.marker}
+        needed = config.min_sample_count if config.marker_exclusion_enabled else 1
+        if len(found) < max(1, needed):
+            continue
+        # Many samples share a genotype, so each distinct pair is compared once.
+        genotypes = sorted({tuple(sorted(call.alleles)) for call in found.values()})
+        number = {genotype: i for i, genotype in enumerate(genotypes)}
+        between = np.zeros((len(genotypes), len(genotypes)))
+        for i, j in itertools.combinations(range(len(genotypes)), 2):
+            pair = list(genotypes[i]), list(genotypes[j])
+            between[i, j] = between[j, i] = metric(*pair, marker.repeat_unit or 1)
+        rows = np.array(list(found))
+        which = [number[tuple(sorted(call.alleles))] for call in found.values()]
+        value = np.zeros((len(samples), len(samples)), dtype=np.float32)
+        has = np.zeros(len(samples), dtype=np.float32)
+        value[np.ix_(rows, rows)] = between[np.ix_(which, which)]
+        has[rows] = 1
+        names.append(marker.marker)
+        values.append(value)
+        known.append(has)
 
     n = len(samples)
-    totals = np.zeros((n, n))
-    counts = np.zeros((n, n))
-    # Many samples share a genotype, so each distinct pair is computed once.
-    cache: dict[tuple, float | None] = {}
-    for marker, calls in usable.items():
-        marker_cfg = markers[marker]
-        cache.clear()
-        present = [(i, calls[s]) for i, s in enumerate(samples) if s in calls]
-        for position, (i, geno1) in enumerate(present):
-            for j, geno2 in present[position:]:
-                pair = (tuple(geno1.alleles), tuple(geno2.alleles))
-                # Debug logs should list every comparison.
-                if config.debug_mode or pair not in cache:
-                    cache[pair] = metric.compute(geno1, geno2, marker_cfg)
-                value = cache[pair]
-                if value is not None:
-                    totals[i, j] += value
-                    counts[i, j] += 1
+    parts = np.array(values, dtype=np.float32).reshape(-1, n, n)
+    present = np.array(known, dtype=np.float32).reshape(-1, n)
 
-    # Pairs with nothing to compare are placed at the maximum distance.
-    upper = np.divide(totals, counts, out=np.ones((n, n)), where=counts > 0)
-    matrix = np.triu(upper, 1)
-    matrix = matrix + matrix.T
+    def weighted(weights: np.ndarray) -> np.ndarray:
+        total = np.tensordot(weights.astype(np.float32), parts, axes=1)
+        count = (present.T * weights.astype(np.float32)) @ present
+        mean = np.divide(total, count, out=np.ones((n, n)), where=count > 0)
+        np.fill_diagonal(mean, 0)
+        return mean
 
-    return DistanceResult(
-        matrix=pd.DataFrame(matrix, index=samples, columns=samples),
-        included_markers=list(usable),
-        log=metric.get_logs(),
+    return Distances(samples, names, weighted)
+
+
+# --- Between populations ---
+
+
+def _average(weights: np.ndarray, parts: np.ndarray) -> np.ndarray:
+    """Weighted sum over markers. A pair without a marker in common is empty."""
+    known = ~np.isnan(parts)
+    total = np.tensordot(weights, np.where(known, parts, 0), axes=1)
+    return np.where(np.tensordot(weights, known, axes=1) > 0, total, np.nan)
+
+
+def _nei_1983(markers: list[AlleleCounts]) -> Callable[[np.ndarray], np.ndarray]:
+    roots = [np.sqrt(marker.frequencies) for marker in markers]
+    shared = np.array([root @ root.T for root in roots])
+    counted = np.where(np.isnan(shared), np.nan, 1.0)
+    return lambda w: np.maximum(0, 1 - _average(w, shared) / _average(w, counted))
+
+
+def _nei_1972(markers: list[AlleleCounts]) -> Callable[[np.ndarray], np.ndarray]:
+    both = np.array([m.frequencies @ m.frequencies.T for m in markers])
+    own = np.diagonal(both, axis1=1, axis2=2)
+    # Only markers that both populations have.
+    first = np.where(np.isnan(both), np.nan, own[:, :, None])
+
+    def weighted(weights: np.ndarray) -> np.ndarray:
+        sizes = _average(weights, first)
+        with np.errstate(divide="ignore"):  # no allele in common is infinitely far
+            distance = -np.log(_average(weights, both) / np.sqrt(sizes * sizes.T))
+        return np.maximum(0, distance)
+
+    return weighted
+
+
+def _fst(markers: list[AlleleCounts]) -> Callable[[np.ndarray], np.ndarray]:
+    count = len(markers[0].samples)
+    parts = np.full((2, len(markers), count, count), np.nan)
+    for i, j in itertools.combinations(range(count), 2):
+        for k, marker in enumerate(markers):
+            parts[:, k, i, j] = parts[:, k, j, i] = fst_parts(marker, [i, j])
+
+    def weighted(weights: np.ndarray) -> np.ndarray:
+        between, total = _average(weights, parts[0]), _average(weights, parts[1])
+        blank = np.full(total.shape, np.nan)
+        result = np.divide(between, total, out=blank, where=total > 0)
+        np.fill_diagonal(result, 0)
+        return np.maximum(0, result)  # below zero means no difference
+
+    return weighted
+
+
+POPULATION_METRICS = {"nei_1983": _nei_1983, "nei_1972": _nei_1972, "fst": _fst}
+
+
+def population_distances(calls: list[Call], metric: str) -> Distances:
+    markers = count_alleles(calls)
+    if not markers:
+        return Distances([], [], lambda weights: np.zeros((0, 0)))
+    return Distances(
+        population_names(calls),
+        [marker.marker for marker in markers],
+        POPULATION_METRICS[metric](markers),
     )
 
 

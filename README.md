@@ -38,7 +38,9 @@ file itself from GeneScan 500 LIZ, 600 LIZ or your own list of sizes.
 | Where bins are and what alleles are called         | `core/ladder.py`               |
 | The order of the steps                             | `fla_pipeline/pipeline.py`     |
 | Manual review rules and history                    | `fla_pipeline/review.py`       |
-| Distances, HWE, FST                                | `fla_pipeline/analysis/`       |
+| Distances between samples and populations          | `analysis/distance.py`         |
+| Trees and branch support                           | `analysis/tree.py`             |
+| Diversity, HWE, FST                                | `fla_pipeline/analysis/`       |
 | Tables and export formats                          | `fla_pipeline/export/`         |
 | A project: calling, renaming, saving, loading      | `fla_pipeline/project.py`      |
 | A screen                                           | `interface/pages/`             |
@@ -57,6 +59,10 @@ To add a calling strategy, subclass `BaseDiploidCaller` in `calling/callers.py`.
 an export format, subclass `ExporterBase` and list it in `export/__init__.py`. Statistics
 and exports take the `Call` objects from `Project.analysis_calls()`, which leaves out
 doubtful calls, so every result is based on the same ones.
+
+The statistics were compared with R (hierfstat, adegenet, ape and poppr). The answers R
+gives for a small dataset are in `tests/reference.py`, `test_analysis.py` and
+`test_tree.py`, so a change that moves a number fails a test.
 
 If a change can alter genotypes, raise `CALLING_RULES` in `pipeline.py`. Saved projects
 will then ask to be called again.

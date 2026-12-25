@@ -28,7 +28,9 @@ def test_round_trip_changes_nothing() -> None:
     project = called_project()
     project.samples["s"].metadata["Population"] = "North"
     project.config.min_peak_height = 1500
-    project.distance_config = DistanceConfig(metric="nei", min_sample_count=3)
+    project.distance_config = DistanceConfig(
+        metric="shared_alleles", min_sample_count=3
+    )
     restored = reopen(project)
     assert json.loads(restored.to_json()) == json.loads(project.to_json())
     assert restored.config == project.config

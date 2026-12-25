@@ -1,84 +1,82 @@
 """Population results. Everything here is based on the same set of calls."""
 
+from typing import Any, TypeVar
+
+import numpy as np
 import pandas as pd
 import streamlit as st
 
-from fla_pipeline.analysis.distance import (
-    DISTANCE_REGISTRY,
-    DistanceResult,
-    compute_distances,
-    is_usable,
-    perform_pcoa,
+from fla_pipeline.analysis.allele_counts import (
+    AlleleCounts,
+    count_alleles,
+    population_names,
 )
-from fla_pipeline.analysis.fst_analysis import calculate_fst_per_marker
-from fla_pipeline.analysis.hwe_analysis import HweResult, compute_hwe_stats
+from fla_pipeline.analysis.distance import (
+    Distances,
+    is_usable,
+    population_distances,
+    sample_distances,
+)
+from fla_pipeline.analysis.diversity import diversity, heterozygosity
+from fla_pipeline.analysis.fst_analysis import fst
+from fla_pipeline.analysis.hwe_analysis import MIN_SAMPLES, HweTest, hwe_tests
 from fla_pipeline.analysis.shared_peaks import most_alike, presence_table, shared_peaks
 from fla_pipeline.config import DistanceConfig
+from fla_pipeline.config.distance_config import PopulationMetric, SampleMetric
 from fla_pipeline.models.call import Call
-from fla_pipeline.models.genotype import GenotypeResult
+from interface.components.closeness import (
+    TREE,
+    map_or_tree,
+    named,
+    sample_labels,
+    show_closeness,
+    tree_method,
+)
 from interface.components.files import export_dialog
-from interface.plotting.population_plots import plot_pcoa
-from interface.session import project
+from interface.session import project, worked_out
+
+SAMPLES, POPULATIONS = "Samples", "Populations"
+SAMPLE_METRICS: dict[SampleMetric, str] = {
+    "bruvo": "Bruvo",
+    "shared_alleles": "Shared alleles",
+}
+POPULATION_METRICS: dict[PopulationMetric, str] = {
+    "nei_1983": "Nei (1983)",
+    "nei_1972": "Nei (1972)",
+    "fst": "FST",
+}
+SAMPLE_HELP = (
+    "Bruvo counts how many repeats apart alleles are. Shared alleles only asks whether "
+    "they are the same."
+)
+POPULATION_HELP = (
+    "Nei (1983) usually finds the right branches with microsatellites. Nei (1972) is "
+    "the standard distance, which grows with time. FST is the share of variety that "
+    "lies between two populations."
+)
+UNLIKELY = 0.05
+NONE = "–"
+Name = TypeVar("Name", bound=str)
 
 
-def distance_settings() -> DistanceConfig | None:
-    saved = project().distance_config
-    metrics = list(DISTANCE_REGISTRY)
+def settings() -> None:
+    config = project().distance_config
     with st.popover("Settings", icon=":material/tune:"):
-        metric = st.selectbox(
-            "Distance measure",
-            metrics,
-            index=metrics.index(saved.metric) if saved.metric in metrics else None,
-        )
-        min_confidence = st.slider(
+        config.min_confidence = st.slider(
             "Leave out calls below this confidence (all results and exports)",
             0.0,
             1.0,
-            saved.min_confidence,
+            config.min_confidence,
             step=0.05,
+            key="min_confidence",
         )
-        min_samples = st.slider(
-            "Leave a marker out of distances below this many samples",
+        config.min_sample_count = st.slider(
+            "Leave a marker out of distances between samples below this many samples",
             1,
-            max(10, saved.min_sample_count),
-            saved.min_sample_count,
+            max(10, config.min_sample_count),
+            config.min_sample_count,
+            key="min_sample_count",
         )
-        debug_mode = st.checkbox("Log every comparison", value=saved.debug_mode)
-    if metric is None:
-        return None
-    return DistanceConfig.model_validate(
-        {
-            **saved.model_dump(),
-            "metric": metric,
-            "min_confidence": min_confidence,
-            "min_sample_count": min_samples,
-            "debug_mode": debug_mode,
-        }
-    )
-
-
-def current_distances(calls: list[Call]) -> DistanceResult:
-    """Recalculate only when something the distances depend on has changed."""
-    markers = {m.marker: m for m in project().markers}
-    config = project().distance_config
-    genotypes: dict[str, dict[str, GenotypeResult]] = {}
-    for call in calls:
-        # A sample without any usable call has no place in the plot.
-        if call.alleles:
-            genotypes.setdefault(call.sample_id, {})[call.marker] = call.result
-
-    signature = repr(
-        (
-            config,
-            sorted((name, m.repeat_unit) for name, m in markers.items()),
-            [(c.sample_id, c.marker, c.alleles, c.result.confidence) for c in calls],
-        )
-    )
-    saved = st.session_state.get("distances")
-    if saved is None or saved[0] != signature:
-        saved = (signature, compute_distances(genotypes, markers, config))
-        st.session_state["distances"] = saved
-    return saved[1]
 
 
 def used_calls_text(calls: list[Call], used: list[Call]) -> str:
@@ -97,72 +95,203 @@ def used_calls_text(calls: list[Call], used: list[Call]) -> str:
     return text
 
 
-def pcoa_section(matrix: pd.DataFrame, key: str) -> None:
-    if len(matrix) < 2:
-        st.info("This plot needs at least two samples.")
-        return
-    coordinates, _ = perform_pcoa(matrix)
-    samples = project().samples
-    coords = pd.DataFrame(coordinates, columns=["PCoA1", "PCoA2"], index=matrix.index)
-    metadata = {
-        sid: {
-            **samples[sid].metadata,
-            "Sample Name": samples[sid].name,
-            "Population": samples[sid].population,
-        }
-        for sid in matrix.index
+def choose_metric(names: dict[Name, str], current: Name, about: str) -> Name:
+    options = list(names)
+    return st.selectbox(
+        "Distance",
+        options,
+        index=options.index(current),
+        format_func=lambda name: names[name],
+        width=170,
+        # Without a key, the control would restart whenever the choice is stored.
+        key="distance_" + "_".join(options),
+        help=about,
+    )
+
+
+def closeness_controls(config: DistanceConfig) -> tuple[str, str]:
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        view = map_or_tree("genotypes")
+        between = st.segmented_control(
+            "Between",
+            [SAMPLES, POPULATIONS],
+            default=SAMPLES,
+            required=True,
+            key="between",
+            persist_state="session",
+        )
+        if between == POPULATIONS:
+            config.population_metric = choose_metric(
+                POPULATION_METRICS, config.population_metric, POPULATION_HELP
+            )
+        else:
+            config.metric = choose_metric(SAMPLE_METRICS, config.metric, SAMPLE_HELP)
+        if view == TREE:
+            tree_method("genotypes")
+    return view, between or SAMPLES
+
+
+def closeness_section(calls: list[Call], view: str, between: str) -> None:
+    config = project().distance_config
+    if between == POPULATIONS:
+        populations = population_names(calls)
+        if len(populations) < 2:
+            st.info("All samples are in one population.")
+            st.page_link(
+                "interface/pages/samples.py", label="Name populations in Samples"
+            )
+            return
+        distances = population_distances(calls, config.population_metric)
+        show_closeness(distances, view, "populations", of_samples=False)
+        shown = distances.matrix
+    else:
+        distances = distances_between_samples(calls)
+        show_closeness(distances, view, "samples")
+        shown = named(distances.matrix, sample_labels(distances.names))
+        excluded = {call.marker for call in calls} - set(distances.markers)
+        if excluded:
+            st.caption(f"Not used for distances: {', '.join(sorted(excluded))}.")
+    with st.expander("Table of distances"):
+        st.dataframe(shown.round(3), height=300)
+
+
+def distances_between_samples(calls: list[Call]) -> Distances:
+    markers, config = project().markers, project().distance_config
+    depends_on = (
+        config,
+        [(m.marker, m.repeat_unit) for m in markers],
+        [(c.sample_id, c.marker, c.alleles) for c in calls],
+    )
+    return worked_out(
+        "sample_distances",
+        depends_on,
+        lambda: sample_distances(calls, markers, config),
+    )
+
+
+def number(value: Any, digits: int = 2) -> str:
+    return NONE if value is None or np.isnan(value) else f"{value:.{digits}f}"
+
+
+def diversity_section(calls: list[Call]) -> None:
+    st.markdown("**Diversity in each population**")
+    result = diversity(calls)
+    digits = {
+        "Samples": 0,
+        "Alleles per marker": 1,
+        "Allelic richness": 1,
+        "Alleles found only here": 0,
     }
-    st.plotly_chart(plot_pcoa(coords, metadata, "Population"), width="stretch", key=key)
-
-
-def marker_table(calls: list[Call], tests: list[HweResult]) -> pd.DataFrame:
-    fst = calculate_fst_per_marker(calls).set_index("Marker")
-    counts = pd.Series([c.marker for c in calls if c.alleles]).value_counts()
-    return pd.DataFrame(
-        [
-            {
-                "Marker": test.marker,
-                "Alleles": len(test.allele_frequencies),
-                "Called": int(counts[test.marker]),
-                "Expected het.": fst.at[test.marker, "HT"],
-                "FST": fst.at[test.marker, "FST"],
-                "HWE p": test.p_value,
-            }
-            for test in tests
-        ]
-    )
-
-
-def markers_section(calls: list[Call]) -> None:
-    tests = compute_hwe_stats(calls)
-    if not tests:
-        st.info("These need diploid genotypes.")
-        return
-    number = st.column_config.NumberColumn
-    st.dataframe(
-        marker_table(calls, tests),
-        hide_index=True,
-        column_config={
-            "Expected het.": number(format="%.2f"),
-            "FST": number(format="%.2f"),
-            "HWE p": number(
-                format="%.4f",
-                help="Empty unless a marker has exactly two alleles and enough samples.",
-            ),
-        },
-    )
-    chosen = st.selectbox("Allele frequencies", [t.marker for t in tests])
-    test = next(t for t in tests if t.marker == chosen)
+    table = result.table.T.astype(float)
     st.dataframe(
         pd.DataFrame(
-            sorted(test.allele_frequencies.items()), columns=["Allele", "Frequency"]
-        ),
+            {
+                population: [
+                    number(value, digits.get(str(row), 2))
+                    for row, value in zip(
+                        table.index, map(float, table[population].to_numpy())
+                    )
+                ]
+                for population in table
+            },
+            index=table.index,
+        )
+    )
+    st.caption(
+        "Averages over markers. Allelic richness is the number of alleles expected in "
+        f"{result.richness_copies} allele copies from each population, so populations "
+        "of different sizes can be compared. An FIS above 0 means fewer heterozygotes "
+        "than expected."
+    )
+
+
+def hwe_section(calls: list[Call]) -> None:
+    st.markdown("**Hardy-Weinberg, exact test**")
+    depends_on = [(c.marker, c.population, c.alleles) for c in calls]
+    tests = worked_out("hwe", depends_on, lambda: hwe_tests(calls))
+    corrected = hwe_table(tests)
+    if corrected.isna().to_numpy().all():
+        st.info(
+            f"This needs a marker with two or more alleles and {MIN_SAMPLES} or more "
+            "samples in a population."
+        )
+        return
+    styled = corrected.style.format(lambda p: number(p, 3)).map(
+        lambda p: "background-color: #fdecd0; color: #7a3d00" if p < UNLIKELY else ""
+    )
+    st.dataframe(styled)
+    count = int(corrected.notna().to_numpy().sum())
+    populations = {t.population for t in tests}
+    small = {t.population for t in tests if t.samples < 20}
+    text = (
+        f"p-values, corrected for {count} test{'' if count == 1 else 's'}. Orange "
+        f"means the genotypes don't fit what is expected. {NONE} means one allele or "
+        f"fewer than {MIN_SAMPLES} samples."
+    )
+    if small:
+        which = "every population" if small == populations else ", ".join(sorted(small))
+        text += (
+            " With fewer than 20 samples, a real problem can go unnoticed. That goes "
+            f"for {which} here."
+        )
+    st.caption(text)
+
+
+def hwe_table(tests: list[HweTest]) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            population: {
+                t.marker: np.nan if t.corrected is None else t.corrected
+                for t in tests
+                if t.population == population
+            }
+            for population in sorted({t.population for t in tests})
+        }
+    )
+
+
+def average(values: np.ndarray) -> float | None:
+    known = values[~np.isnan(values)]
+    return float(known.mean()) if len(known) else None
+
+
+def markers_section(counts: list[AlleleCounts], populations: list[str]) -> None:
+    st.markdown("**Markers**")
+    rows = []
+    for marker in counts:
+        found, expected = heterozygosity(marker)
+        rows.append(
+            {
+                "Marker": marker.marker,
+                "Alleles": len(marker.alleles),
+                "Called": int(marker.samples.sum()),
+                "Heterozygotes found": average(found),
+                "Expected": average(expected),
+                "FST": fst([marker]),
+            }
+        )
+    two = st.column_config.NumberColumn(format="%.2f")
+    st.dataframe(
+        pd.DataFrame(rows),
         hide_index=True,
-        column_config={
-            "Frequency": st.column_config.ProgressColumn(
-                format="%.2f", min_value=0, max_value=1
-            )
-        },
+        column_config={"Heterozygotes found": two, "Expected": two, "FST": two},
+    )
+    overall = fst(counts)
+    if overall is not None:
+        st.caption(
+            f"FST over all markers: {overall:.3f} (Weir and Cockerham). 0 means "
+            "the populations don't differ."
+        )
+    chosen = st.selectbox("Allele frequencies", [m.marker for m in counts])
+    marker = next(m for m in counts if m.marker == chosen)
+    share = st.column_config.ProgressColumn(format="%.2f", min_value=0, max_value=1)
+    st.dataframe(
+        pd.DataFrame(
+            marker.frequencies.T,
+            index=pd.Index(marker.alleles, name="Allele"),
+            columns=populations,
+        ),
+        column_config={population: share for population in populations},
     )
 
 
@@ -171,27 +300,30 @@ def shared_peaks_section(calls: list[Call]) -> None:
     names = ", ".join(dict.fromkeys(call.marker for call in calls))
     usable = [c for c in calls if is_usable(c.result, project().distance_config)]
     shares = shared_peaks(presence_table(usable))
-    st.markdown(f"**Samples by shared peaks (PCoA)** · {names}")
+    st.markdown(f"**Samples by shared peaks** · {names}")
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        view = map_or_tree("peaks")
+        if view == TREE:
+            tree_method("peaks")
     # Pairs with nothing to compare are placed at the maximum distance.
-    distances = 1 - shares.fillna(0.0)
+    matrix = 1 - shares.fillna(0.0).to_numpy()
+    np.fill_diagonal(matrix, 0)
+    distances = Distances(list(shares.index), [], lambda weights: matrix)
     left, right = st.columns([3, 2], gap="medium")
     with left:
-        pcoa_section(distances, "pcoa_peaks")
+        show_closeness(distances, view, "peaks", resample=False)
     with right:
         st.caption(
             "Samples that share more of their peaks are closer together. Peak lists "
             "do not say how many copies there are, so they are left out of every "
-            "other result and of the GenAlEx export."
+            "other result and of the exports for other programs."
         )
-        samples = project().samples
+        labels = sample_labels(list(shares.index))
         st.markdown("Most alike")
         st.dataframe(
             pd.DataFrame(
                 [
-                    {
-                        "Samples": f"{samples[a].name} and {samples[b].name}",
-                        "Shared": share * 100,
-                    }
+                    {"Samples": f"{labels[a]} and {labels[b]}", "Shared": share * 100}
                     for a, b, share in most_alike(shares)
                 ],
                 columns=["Samples", "Shared"],
@@ -210,39 +342,33 @@ def run() -> None:
     title, tools = st.columns([4, 3], vertical_alignment="center")
     title.subheader("Results")
     with tools, st.container(horizontal=True, horizontal_alignment="right"):
-        config = distance_settings()
+        settings()
         if st.button("Export", icon=":material/download:"):
             export_dialog()
-    if config is None:
-        st.info("The saved distance measure is not available. Choose one in Settings.")
-        return
-    project().distance_config = config
     if calls:
-        genotype_results(calls, config)
+        genotype_results(calls)
     if peak_lists:
         shared_peaks_section(peak_lists)
 
 
-def genotype_results(calls: list[Call], config: DistanceConfig) -> None:
+def genotype_results(calls: list[Call]) -> None:
     used = project().analysis_calls()
     st.caption(used_calls_text(calls, used))
-
-    distances = current_distances(used)
+    counts = count_alleles(used)
+    if not counts:
+        st.info("No call can be used yet. Review the doubtful ones to include them.")
+        return
+    view, between = closeness_controls(project().distance_config)
+    if view == TREE:  # needs the whole width
+        closeness_section(used, view, between)
     left, right = st.columns(2, gap="medium")
     with left:
-        st.markdown("**Genetic distance between samples (PCoA)**")
-        pcoa_section(distances.matrix, "pcoa_genotypes")
+        if view != TREE:
+            closeness_section(used, view, between)
+        markers_section(counts, population_names(used))
     with right:
-        st.markdown("**Markers**")
-        markers_section(used)
-    excluded = {call.marker for call in calls} - set(distances.included_markers)
-    if excluded:
-        st.caption(f"Not used for distances: {', '.join(sorted(excluded))}.")
-    with st.expander("Distance matrix"):
-        st.dataframe(distances.matrix, height=300)
-    if config.debug_mode:
-        with st.expander("Distance log"):
-            st.text_area("Log", "\n".join(distances.log), height=300)
+        diversity_section(used)
+        hwe_section(used)
 
 
 run()
