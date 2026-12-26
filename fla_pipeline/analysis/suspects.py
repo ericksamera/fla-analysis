@@ -39,8 +39,8 @@ def suspects(project: Project, marker: MarkerConfig, sign: str) -> list[Suspect]
         return []
     calls = [
         call
-        for call in project.calls()
-        if call.marker == marker.marker and not call.role and not call.result.review
+        for call in project.calls_of(marker)
+        if not call.role and not call.result.review
     ]
     peaks = {
         call.sample_id: candidate_peaks(

@@ -39,7 +39,7 @@ def viewer_payload(
     can_undo: bool = False,
 ) -> dict[str, Any]:
     sample = project.samples[sample_id]
-    marker = next((m for m in project.markers if m.marker == marker_name), None)
+    marker = project.marker_named(marker_name)
     own = markers_in(project.markers, sample.pool)
     return {
         "sample": _sample(project, sample_id),
@@ -210,13 +210,6 @@ def _sample_list(
     return rows
 
 
-def usable_scans(trace: Trace) -> NDArray[np.bool_]:
-    """Scans with a real size, in ascending order. Ends of a run often have none."""
-    size = np.nan_to_num(trace.smap, nan=-1.0, posinf=-1.0, neginf=-1.0)
-    before = np.maximum.accumulate(np.concatenate(([0.0], size[:-1])))
-    return size > before
-
-
 def _trace(trace: Trace | None) -> dict[str, Any] | None:
     if trace is None or not any(len(c) for c in trace.channels.values()):
         return None
@@ -227,7 +220,7 @@ def _trace(trace: Trace | None) -> dict[str, Any] | None:
             "x": list(range(length)),
             "y": {dye: _whole(c) for dye, c in trace.channels.items() if len(c)},
         }
-    keep = usable_scans(trace)
+    keep = trace.usable
     return {
         "sized": True,
         "x": np.round(trace.smap[keep], 2).tolist(),
@@ -273,8 +266,7 @@ def _call(
     result = (sample.marker_results or {}).get(marker.marker)
     if result is None:
         return None
-    config = GlobalConfig(**marker.merged_with_global(project.config))
-    low, high = reading_range(marker, config)
+    low, high = reading_range(marker, project.config)
     ladder = marker.active_ladder
     unsure = unsure_peaks(result)
     too_many, total = project.too_many_peaks(marker)
@@ -329,9 +321,8 @@ def _others(
     here = set(review.candidate_peaks(sample, marker, project.config))
     clear = [
         call
-        for call in project.calls()
-        if call.marker == marker.marker
-        and call.sample_id != sample_id
+        for call in project.calls_of(marker)
+        if call.sample_id != sample_id
         and call.alleles
         and not review.needs_review(call.result, threshold)
         and project.samples[call.sample_id].trace is not None
@@ -346,16 +337,15 @@ def _others(
             chosen.append(call)
     chosen += [call for call in clear if call not in chosen]
 
-    config = GlobalConfig(**marker.merged_with_global(project.config))
-    low, high = reading_range(marker, config)
+    low, high = reading_range(marker, project.config)
     others = []
     for call in chosen[:MOST_COMPARED]:
-        trace = project.samples[call.sample_id].trace
-        if trace is None or len(trace.channels.get(marker.channel, [])) != len(
-            trace.smap
-        ):
+        other = project.samples[call.sample_id]
+        if other.trace is None:
             continue
-        window = usable_scans(trace) & (trace.smap >= low) & (trace.smap <= high)
+        sizes, signal = other.trace.cut(marker.channel, low, high)
+        if not len(sizes):
+            continue
         others.append(
             {
                 "id": call.sample_id,
@@ -365,15 +355,13 @@ def _others(
                 "top": max(
                     (
                         peak.intensity
-                        for peak in (project.samples[call.sample_id].peaks or {}).get(
-                            marker.channel, []
-                        )
+                        for peak in (other.peaks or {}).get(marker.channel, [])
                         if low <= peak.position <= high
                     ),
                     default=0.0,
                 ),
-                "x": np.round(trace.smap[window], 2).tolist(),
-                "y": _whole(trace.channels[marker.channel][window]),
+                "x": np.round(sizes, 2).tolist(),
+                "y": _whole(signal),
             }
         )
     return others

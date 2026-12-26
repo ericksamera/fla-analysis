@@ -264,8 +264,8 @@ def test_marker_and_confidence_limits() -> None:
         return distances.names, distances.markers
 
     assert used() == (["a"], [])  # one sample is too few for this marker
-    assert used(marker_exclusion_enabled=False) == (["a"], ["M1"])
-    assert used(confidence_filter_enabled=False) == (["a", "b"], ["M1"])
+    assert used(min_sample_count=1) == (["a"], ["M1"])
+    assert used(min_confidence=0.0) == (["a", "b"], ["M1"])
 
 
 def test_old_distance_names_still_open() -> None:
@@ -290,6 +290,16 @@ class PcoaTests(unittest.TestCase):
         np.testing.assert_allclose(np.linalg.norm(coords[0] - coords[1]), 1.0)
         np.testing.assert_array_equal(coords[:, 1], np.zeros(2))
         np.testing.assert_allclose(explained, [1.0, 0.0])
+
+    def test_shares_match_r(self) -> None:
+        # cmdscale(d, eig = TRUE): 2.92705098, 1.25, 0, -0.42705098. The last is negative
+        # because no triangle has these sides.
+        distances = pd.DataFrame(
+            [[0, 1, 2, 2], [1, 0, 1, 2], [2, 1, 0, 1], [2, 2, 1, 0]], dtype=float
+        )
+        _, explained = perform_pcoa(distances)
+
+        np.testing.assert_allclose(explained, [0.700745812, 0.299254188])
 
 
 # --- Exports ---

@@ -52,7 +52,6 @@ def test_binning_preserves_peak_metadata() -> None:
         position=100.25,
         intensity=40_000.0,
         saturated=True,
-        corrected_intensity=40_000.0,
         width=0.7,
     )
 
@@ -62,7 +61,6 @@ def test_binning_preserves_peak_metadata() -> None:
     assert type(binned[0].position) is float
     assert binned[0].position == 100.0
     assert binned[0].saturated
-    assert binned[0].corrected_intensity == 40_000.0
     assert binned[0].width == 0.7
     assert peak.position == 100.25
 

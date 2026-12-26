@@ -119,6 +119,9 @@ class Project:
             if sample.marker_results and name in sample.marker_results
         ]
 
+    def calls_of(self, marker: MarkerConfig) -> list[Call]:
+        return [call for call in self.calls() if call.marker == marker.marker]
+
     def calls_read_as(self, read_as: str) -> list[Call]:
         """Calls of markers read as "genotype", or as "peaks", for use in results."""
         names = {
@@ -169,6 +172,9 @@ class Project:
         ]
 
     # --- Markers ---
+
+    def marker_named(self, name: str | None) -> MarkerConfig | None:
+        return next((m for m in self.markers if m.marker == name), None)
 
     def add_marker(self, marker: MarkerConfig | None = None) -> MarkerConfig:
         """Add a marker, or one with default settings and a name not used yet."""
@@ -235,7 +241,7 @@ class Project:
 
     def too_many_peaks(self, marker: MarkerConfig) -> tuple[int, int]:
         """Samples with more peaks than a genotype can hold, and all with peaks."""
-        results = [c.result for c in self.calls() if c.marker == marker.marker]
+        results = [call.result for call in self.calls_of(marker)]
         too_many = sum(bool(r.metadata.get(TOO_MANY)) for r in results)
         clear = sum(bool(automatic_alleles(r)) for r in results)
         return too_many, too_many + clear

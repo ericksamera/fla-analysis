@@ -33,6 +33,6 @@ def test_known_traces(
 def test_command_line_result_is_json_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     sample = traced_sample("s", {100: 9_000})
     monkeypatch.setattr(pipeline, "load_fsa", lambda path: sample.trace)
-    result = pipeline.run_pipeline("s.fsa", GlobalConfig(), [make_marker()])
+    result = pipeline.call_file("s.fsa", GlobalConfig(), [make_marker()])
     saved = json.loads(json.dumps(result))
     assert saved["marker_results"]["A"]["alleles"] == [100, 100]

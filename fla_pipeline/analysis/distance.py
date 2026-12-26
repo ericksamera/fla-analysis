@@ -80,7 +80,7 @@ def sample_distances(
     less than `min_share` of the markers are left out.
     """
     usable = [call for call in calls if is_usable(call.result, config)]
-    needed = config.min_sample_count if config.marker_exclusion_enabled else 1
+    needed = config.min_sample_count
     genotyped = Counter(call.marker for call in usable)
     counted = {m.marker for m in markers if genotyped[m.marker] >= max(1, needed)}
     per_sample = Counter(call.sample_id for call in usable if call.marker in counted)
@@ -196,15 +196,17 @@ def population_distances(calls: list[Call], metric: str) -> Distances:
 
 def is_usable(result: GenotypeResult, config: DistanceConfig) -> bool:
     """Whether a call counts in any statistic or export."""
-    return bool(result.alleles) and (
-        not config.confidence_filter_enabled
-        or result.confidence >= config.min_confidence
-    )
+    return bool(result.alleles) and result.confidence >= config.min_confidence
 
 
 def perform_pcoa(
     distance_matrix: pd.DataFrame, n_components: int = 2
 ) -> tuple[np.ndarray, np.ndarray]:
+    """Coordinates, and the share of the variation that each axis shows.
+
+    Genetic distances rarely fit in any space exactly, which gives some axes a negative
+    share. Those are left out of the total, so the shares never add up to more than 1.
+    """
     D = distance_matrix.values.astype(float)
     n = D.shape[0]
 
@@ -229,7 +231,7 @@ def perform_pcoa(
     coords = np.zeros((n, n_components))
     coords[:, :axis_count] = positive_coords[:, :axis_count]
     explained = np.zeros(n_components)
-    total = eigvals.sum()
+    total = positive_values.sum()
     if total > 0:
         explained[:axis_count] = positive_values[:axis_count] / total
 

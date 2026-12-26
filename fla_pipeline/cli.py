@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from fla_pipeline.config import MARKER_LIST, GlobalConfig, MarkerConfig
 from fla_pipeline.config.checks import explain, marker_warnings
-from fla_pipeline.pipeline import run_pipeline
+from fla_pipeline.pipeline import call_file
 
 
 def parse_marker_config(path: Path) -> list[MarkerConfig]:
@@ -43,7 +43,7 @@ def main() -> None:
     except ValidationError as error:
         parser.error(f"{args.markers} has unusable markers:\n{explain(error)}")
 
-    output = run_pipeline(str(args.file), GlobalConfig(), markers, args.pool)
+    output = call_file(str(args.file), GlobalConfig(), markers, args.pool)
     if not output["fsa_data"]["smap"]:
         print(
             f"[WARNING] {args.file} could not be sized, so nothing can be called. "

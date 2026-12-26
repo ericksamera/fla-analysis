@@ -23,12 +23,11 @@ def test_legacy_numeric_alleles_are_normalized_without_truncation() -> None:
 
 
 def test_peak_metadata_survives_json_round_trip() -> None:
-    peak = Peak(100.0, 35000.0, True, "fitted", 35000.0, 0.75)
+    peak = Peak(100.0, 35000.0, True, "fitted", 0.75)
     assert Peak.from_dict(json.loads(json.dumps(peak.to_dict()))) == peak
     legacy = Peak.from_dict({"position": 100, "intensity": 2000, "note": None})
     assert legacy.note == ""
     assert legacy.width == 0.0
-    assert legacy.corrected_intensity is None
 
 
 def test_sample_round_trip_restores_arrays_models_and_suppressed_tuples() -> None:
@@ -92,13 +91,10 @@ def test_legacy_distance_settings_remain_loadable() -> None:
             # Removed settings must not stop an old project from opening.
             "imputation_strategy": "mode",
             "impute_missing": True,
-            "confidence_filter_enabled": False,
-            "marker_exclusion_enabled": False,
+            "confidence_filter_enabled": True,
         }
     )
     assert config.metric == "shared_alleles"
-    assert not config.confidence_filter_enabled
-    assert not config.marker_exclusion_enabled
 
 
 def test_marker_repeat_is_optional_only_without_binning() -> None:
@@ -112,3 +108,13 @@ def test_marker_repeat_is_optional_only_without_binning() -> None:
         MarkerConfig(marker="M1", channel="6-FAM", bins=(100, 120), repeat_unit=0)
     with pytest.raises(ValidationError, match="ascending"):
         MarkerConfig(marker="M1", channel="6-FAM", bins=(120, 100), repeat_unit=4)
+
+
+def test_a_cut_trace_leaves_out_scans_without_a_size() -> None:
+    sizes = np.array([0.0, np.nan, 99.0, 100.0, 99.5, 101.0, 102.0, 0.0])
+    trace = Trace("t", sizes, {"VIC": np.arange(8.0), "NED": np.arange(3.0)})
+    found, signal = trace.cut("VIC", 99.5, 101.5)
+    assert (found.tolist(), signal.tolist()) == ([100.0, 101.0], [3.0, 5.0])
+    assert trace.cut("VIC")[0].tolist() == [99.0, 100.0, 101.0, 102.0]
+    # A dye that is not there, or does not belong to these sizes.
+    assert not len(trace.cut("PET")[0]) and not len(trace.cut("NED")[0])

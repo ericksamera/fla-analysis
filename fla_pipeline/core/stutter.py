@@ -8,10 +8,10 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
 import numpy as np
-from numpy.typing import NDArray
 
 from fla_pipeline.config.marker_config import MarkerConfig, Side, Stutter
 from fla_pipeline.models.peak import Peak
+from fla_pipeline.models.trace import Trace
 
 FEWEST = 8  # alleles to learn from
 REACH = 0.4  # bp around where stutter should be
@@ -36,8 +36,7 @@ class Shares:
 
 def measure(
     peaks: Iterable[Peak],
-    sizes: NDArray[np.float64],
-    signal: NDArray[np.float64],
+    trace: Trace,
     marker: MarkerConfig,
 ) -> Shares:
     """What one sample shows. Read from the trace, as stutter is often no peak yet."""
@@ -45,12 +44,11 @@ def measure(
     ladder = marker.active_ladder
     step = ladder.step if ladder else float(marker.repeat_unit or 1)
     low, high = marker.bins
-    if len(sizes) != len(signal) or step < 1.5:
+    if step < 1.5:
         return shares
-    near = (sizes >= low - 3 * step) & (sizes <= high + 3 * step)
-    if near.sum() < 3:
+    sizes, signal = trace.cut(marker.channel, low - 3 * step, high + 3 * step)
+    if len(sizes) < 3:
         return shares
-    sizes, signal = sizes[near], signal[near]
     base = float(np.median(signal))
     peaks = list(peaks)
     for peak in _alleles(peaks, marker, step):

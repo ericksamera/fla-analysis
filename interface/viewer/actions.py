@@ -120,10 +120,17 @@ def _review(action: Mapping[str, Any]) -> None:
         show_in_viewer(*following)
 
 
+def _marker(action: Mapping[str, Any]) -> MarkerConfig:
+    marker = project().marker_named(action["marker"])
+    if marker is None:
+        raise ValueError("this marker is not there any more.")
+    return marker
+
+
 def _checked_alleles(action: Mapping[str, Any]) -> list[int]:
     alleles = [int(allele) for allele in action["alleles"]]
     ploidy = project().config.ploidy
-    marker = next(m for m in project().markers if m.marker == action["marker"])
+    marker = _marker(action)
     if not marker.lists_peaks and len(alleles) not in (0, ploidy):
         raise ValueError(f"choose {ploidy} allele{'s' if ploidy > 1 else ''}.")
     return alleles
@@ -316,7 +323,7 @@ def _drop_sizing(action: Mapping[str, Any]) -> None:
 
 def _list_peaks(action: Mapping[str, Any]) -> None:
     """Read a marker as a peak list, because one locus can't explain its peaks."""
-    marker = next(m for m in project().markers if m.marker == action["marker"])
+    marker = _marker(action)
     read_marker_as(marker, "peaks")
 
 

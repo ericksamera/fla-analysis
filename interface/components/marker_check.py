@@ -12,6 +12,7 @@ from fla_pipeline.analysis.marker_check import (
 )
 from fla_pipeline.analysis.suspects import suspects
 from fla_pipeline.config import MarkerConfig
+from interface.components.cite import shown
 from interface.plotting.compare_plot import plot_compared
 from interface.session import (
     note_change,
@@ -225,10 +226,11 @@ def markers_note() -> None:
     left_out = [m.marker for m in project().markers if not m.in_results]
     suspect = []
     if project().config.ploidy == 2:
+        checks = current_checks()
+        if any(c.p_value is not None for c in checks):
+            shown("marker_check")
         suspect = [
-            c.marker
-            for c in current_checks()
-            if c.is_suspect and c.marker not in left_out
+            c.marker for c in checks if c.is_suspect and c.marker not in left_out
         ]
     if not left_out and not suspect:
         return

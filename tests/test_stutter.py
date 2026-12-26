@@ -74,13 +74,10 @@ def test_a_peak_is_judged_by_the_usual_stutter(
         assert "usually 10%" in result.qc_flags[0]
 
 
-def test_few_samples_or_a_limit_set_by_hand_use_the_general_rule() -> None:
+def test_few_samples_use_the_general_rule() -> None:
     assert project_with({100: 9_000}, clear=4).markers[0].stutter is None
     project = project_with({100: 9_000, 98: 6_000})
     learned = project.markers[0].stutter
-    project.markers[0].overrides = {"stutter_ratio_threshold": 0.85}
-    project.call_all()
-    assert odd_call(project)[0] == [100, 100]
     # What was learned stays with the marker when it is used for a small plate.
     marker = MarkerConfig.model_validate(make_marker().model_dump())
     marker.stutter = learned

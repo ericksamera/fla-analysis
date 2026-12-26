@@ -1,6 +1,7 @@
 """Samples or populations as a map (PCoA) or a tree."""
 
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -14,6 +15,7 @@ LINE = "#858994"
 LEGEND = dict(orientation="h", y=1.0, yanchor="bottom", x=0, title=None)
 ROW = 19  # height of a sample in a tree
 MIN_SUPPORT = 50  # percent
+MOST_NAMES = 10
 
 
 def marker_styles(groups: Iterable[str]) -> dict[str, dict]:
@@ -29,32 +31,66 @@ def plot_pcoa(
     coords: pd.DataFrame,
     labels: dict[str, str],
     groups: dict[str, str],
+    explained: Sequence[float],
     show_names: bool = False,
 ) -> go.Figure:
-    """A point per row of `coords`, whose first two columns are the axes."""
+    """A point per row of `coords`, whose first two columns are the axes.
+
+    With few markers, many samples have the same genotype and so the same place. They get
+    one point, which is larger the more there are.
+    """
     fig = go.Figure()
+    # All groups at a place, because one of them covers the others there.
+    places: dict[tuple[float, float], dict[str, list[str]]] = defaultdict(dict)
+    for name, x, y in zip(coords.index, coords.iloc[:, 0], coords.iloc[:, 1]):
+        here = places[round(x, 6), round(y, 6)]
+        here.setdefault(groups[name], []).append(name)
     for group, style in marker_styles(groups.values()).items():
-        names = [name for name in coords.index if groups[name] == group]
+        spots = {place: here[group] for place, here in places.items() if group in here}
+        shared = list(spots.values())
         fig.add_scatter(
-            x=coords.loc[names].iloc[:, 0],
-            y=coords.loc[names].iloc[:, 1],
+            x=[x for x, _ in spots],
+            y=[y for _, y in spots],
             mode="markers+text" if show_names else "markers",
-            text=[labels[name] for name in names],
+            text=[labels[names[0]] for names in shared],
             textposition="top center",
-            customdata=names,
+            hovertext=[_who(places[place], labels) for place in spots],
+            hoverinfo="text",
+            customdata=[names[0] for names in shared],
             name=group,
-            marker=style,
-            hovertemplate="%{text}<extra></extra>",
+            marker={
+                **style,
+                "size": [spot_size(len(names)) for names in shared],
+                "opacity": 0.75,
+                "line": {"width": 1, "color": "rgba(255, 255, 255, 0.8)"},
+            },
             showlegend=not show_names,
         )
+    first, second = (f" ({share:.1%} of the variation)" for share in explained[:2])
     fig.update_layout(
         height=480,
         margin=dict(t=30, b=10, l=10, r=10),
-        legend=LEGEND,
-        xaxis_title="Axis 1",
-        yaxis_title="Axis 2",
+        legend=LEGEND | {"itemsizing": "constant"},
+        xaxis_title=f"Axis 1{first}",
+        yaxis_title=f"Axis 2{second}",
     )
     return fig
+
+
+def spot_size(samples: int) -> float:
+    """The area grows with the number of samples, up to a point."""
+    return min(30.0, 9 * samples**0.5)
+
+
+def _who(here: dict[str, list[str]], labels: dict[str, str]) -> str:
+    """Every sample in one place, a line for each group."""
+    lines = []
+    for group, names in sorted(here.items()):
+        shown = ", ".join(labels[name] for name in names[:MOST_NAMES])
+        if len(names) > MOST_NAMES:
+            shown += f" and {len(names) - MOST_NAMES} more"
+        lines.append(shown if shown == group else f"{group} ({len(names)}): {shown}")
+    return "<br>".join(lines)
 
 
 def plot_tree(tree: Node, labels: dict[str, str], groups: dict[str, str]) -> go.Figure:

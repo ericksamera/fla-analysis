@@ -3,7 +3,7 @@
 import json
 import sys
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 import numpy as np
 import pytest
@@ -11,7 +11,6 @@ from helpers import make_marker, open_page, traced_sample
 from pydantic import ValidationError
 
 from fla_pipeline import cli
-from fla_pipeline.calling.callers import DIPLOID_STRATEGY_REGISTRY
 from fla_pipeline.config import MARKER_LIST, GlobalConfig
 from fla_pipeline.config.checks import explain, marker_warnings, project_warnings
 from fla_pipeline.models.trace import Trace
@@ -24,8 +23,7 @@ MARKER = {"marker": "A", "channel": "VIC", "repeat_unit": 2, "bins": [90, 120]}
     "setting",
     [
         {"ploidy": -3},
-        {"relative_peak_threshold": 50},
-        {"diploid_strategy": "nope"},
+        {"instrument_saturation_value": 0},
         {"min_peak_height": -1},
     ],
 )
@@ -45,16 +43,6 @@ def test_rejected_marker_edit_keeps_the_old_value() -> None:
     assert marker.bins == (100, 120)
 
 
-def test_strategy_names_match_the_registered_callers() -> None:
-    names = get_args(GlobalConfig.model_fields["diploid_strategy"].annotation)
-    assert set(names) == set(DIPLOID_STRATEGY_REGISTRY)
-
-
-def test_bad_overrides_are_rejected_when_the_marker_is_loaded() -> None:
-    with pytest.raises(ValidationError, match="relative_peak_threshold"):
-        make_marker(overrides={"relative_peak_threshold": 50})
-
-
 def test_explanation_names_the_marker_and_the_problem() -> None:
     with pytest.raises(ValidationError) as caught:
         MARKER_LIST.validate_python([MARKER, {**MARKER, "bins": [120, 90]}])
@@ -68,8 +56,7 @@ def test_unknown_names_are_reported_but_retired_ones_are_not() -> None:
     ]
     assert marker_warnings(markers) == [
         "Marker A: 'repeat_unti' is not a known setting and was ignored.",
-        "Marker A overrides: 'min_peak_hieght' is not a known setting "
-        "and was ignored.",
+        "Marker A: 'min_peak_hieght' is not a known setting and was ignored.",
     ]
     old_project = {
         "global_config": {"intensity_weight": 1.0},
@@ -79,6 +66,25 @@ def test_unknown_names_are_reported_but_retired_ones_are_not() -> None:
     assert project_warnings(old_project) == []
     saved = Project(markers=[make_marker()]).to_json()
     assert project_warnings(json.loads(saved)) == []
+
+
+def test_only_changed_values_of_fixed_settings_are_reported() -> None:
+    usual = {"bin_extend": 2, "diploid_strategy": "haploid", "min_peak_height": 1000}
+    old = {
+        "global_config": usual,
+        "distance_config": {"confidence_filter_enabled": True},
+        "marker_list": [{**MARKER, "stutter_direction": "both", "overrides": usual}],
+    }
+    assert project_warnings(old) == []
+    changed = {"stutter_ratio_threshold": 0.5, "min_peak_height": 300}
+    old["global_config"] = {"bin_extend": 4}
+    old["marker_list"] = [{**MARKER, "overrides": changed}]
+    first, second, third = project_warnings(old)
+    assert first.startswith("Settings: 'bin_extend' was set to 4")
+    assert second.startswith("Marker A: 'stutter_ratio_threshold' was set to 0.5")
+    assert "300 for this marker only" in third
+    # It still opens.
+    assert MARKER_LIST.validate_python(old["marker_list"])[0].marker == "A"
 
 
 def test_notices_stay_until_dismissed() -> None:

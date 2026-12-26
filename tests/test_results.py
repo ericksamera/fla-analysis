@@ -3,6 +3,7 @@
 import json
 from typing import Any
 
+import pandas as pd
 import pytest
 from helpers import button, make_marker, open_page, project_in
 from reference import MARKERS, reference_calls
@@ -12,6 +13,7 @@ from fla_pipeline.config import MarkerConfig
 from fla_pipeline.models.genotype import PEAK_LIST, GenotypeResult
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.project import Project
+from interface.plotting.population_plots import plot_pcoa
 
 
 def reference_project(populations: bool = True) -> Project:
@@ -136,3 +138,22 @@ def test_project_with_an_old_distance_measure_opens() -> None:
 
     app = open_page("results", project=Project.from_dict(data))
     assert distance_options(app).value == "shared_alleles"
+
+
+def test_map_shows_variation_and_samples_in_one_place() -> None:
+    project = reference_project()
+    for name in ("n2", "n3"):
+        project.samples[name].marker_results = project.samples["n1"].marker_results
+    app = open_page("results", project=project)
+    assert "19 samples are in 17 places." in texts(app)
+
+    labels = {name: name for name in "abc"}
+    coords = pd.DataFrame([[0, 0], [0, 0], [1, 0]], index=list("abc"))
+    figure = plot_pcoa(coords, labels, dict.fromkeys("abc", "North"), [0.4213, 0.1])
+    mixed = plot_pcoa(coords, labels, {"a": "N", "b": "R", "c": "N"}, [0.4, 0.1])
+    assert mixed.data[1].hovertext[0] == "N (1): a<br>R (1): b"
+    assert figure.layout.xaxis.title.text == "Axis 1 (42.1% of the variation)"
+    assert figure.layout.yaxis.title.text == "Axis 2 (10.0% of the variation)"
+    (points,) = figure.data
+    assert list(points.hovertext) == ["North (2): a, b", "North (1): c"]
+    assert points.marker.size[0] > points.marker.size[1]

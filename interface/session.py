@@ -55,6 +55,12 @@ def recall() -> None:
     st.session_state.pop("review_undo", None)
 
 
+def marker_changed() -> None:
+    """After any change to what is called: genotypes are never out of date."""
+    note_change()
+    recall()
+
+
 def read_marker_as(marker: MarkerConfig, read_as: str) -> None:
     project().read_marker_as(marker, read_as)
     note_change()
@@ -197,9 +203,7 @@ def _ploidy_notice() -> None:
 
 
 def set_ploidy(ploidy: int) -> None:
-    config = project().config
-    config.ploidy = ploidy
-    config.diploid_strategy = "haploid" if ploidy == 1 else "probabilistic"
+    project().config.ploidy = ploidy
     recall()
 
 

@@ -4,8 +4,8 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import Ladder, MarkerConfig
+from fla_pipeline.core.peak_binner import STRONG
 from fla_pipeline.models.peak import Peak
 
 MAX_STEP_ERROR = 0.05  # sized steps can differ this much from the true repeat
@@ -70,15 +70,9 @@ def learn_ladder(sizes: list[float], marker: MarkerConfig) -> Ladder | None:
     )
 
 
-def sizes_for_ladder(
-    peaks: Iterable[Peak], marker: MarkerConfig, config: GlobalConfig
-) -> list[float]:
+def sizes_for_ladder(peaks: Iterable[Peak], marker: MarkerConfig) -> list[float]:
     """One sample's clear peaks inside the marker's range."""
     low, high = marker.bins
     inside = [p for p in peaks if low - 0.5 <= p.position <= high + 0.5]
     tallest = max((p.intensity for p in inside), default=0.0)
-    return [
-        p.position
-        for p in inside
-        if p.intensity >= config.relative_peak_threshold * tallest
-    ]
+    return [p.position for p in inside if p.intensity >= STRONG * tallest]

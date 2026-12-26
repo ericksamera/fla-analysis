@@ -22,6 +22,7 @@ OLDEST_STREAMLIT = (1, 68)  # as in pyproject.toml
 LAYOUT = """
 <style>
 [data-testid='stMainBlockContainer'] {padding: 68px 24px 12px 8px}
+div:has(> .st-key-rail) {position: sticky; top: 68px; align-self: flex-start}
 .st-key-rail button {width: 52px; min-height: 46px; padding: 4px 0}
 .st-key-rail button > div, .st-key-rail button > div > span
   {display: flex; flex-direction: column; align-items: center; gap: 1px}

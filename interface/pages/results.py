@@ -24,6 +24,7 @@ from fla_pipeline.analysis.shared_peaks import most_alike, presence_table, share
 from fla_pipeline.config import DistanceConfig
 from fla_pipeline.config.distance_config import PopulationMetric, SampleMetric
 from fla_pipeline.models.call import Call
+from interface.components.cite import cite_dialog, shown, start_over
 from interface.components.closeness import (
     TREE,
     map_or_tree,
@@ -154,13 +155,15 @@ def closeness_section(calls: list[Call], view: str, between: str) -> None:
                 "interface/pages/samples.py", label="Name populations in Samples"
             )
             return
+        shown(config.population_metric)
         distances = population_distances(calls, config.population_metric)
         show_closeness(distances, view, "populations", of_samples=False)
-        shown = distances.matrix
+        table = distances.matrix
     else:
+        shown(config.metric)
         distances = distances_between_samples(calls)
         show_closeness(distances, view, "samples")
-        shown = named(distances.matrix, sample_labels(distances.names))
+        table = named(distances.matrix, sample_labels(distances.names))
         excluded = {call.marker for call in calls} - set(distances.markers)
         if excluded:
             st.caption(f"Not used for distances: {', '.join(sorted(excluded))}.")
@@ -171,7 +174,7 @@ def closeness_section(calls: list[Call], view: str, between: str) -> None:
                 f"the markers: {names}."
             )
     with st.expander("Table of distances"):
-        st.dataframe(shown.round(3), height=300)
+        st.dataframe(table.round(3), height=300)
 
 
 def distances_between_samples(calls: list[Call]) -> Distances:
@@ -198,6 +201,8 @@ def number(value: Any, digits: int = 2) -> str:
 def diversity_section(calls: list[Call]) -> None:
     st.markdown("**Diversity in each population**")
     result = diversity(calls)
+    shown("expected")
+    shown("richness")
     digits = {
         "Samples": 0,
         "Alleles per marker": 1,
@@ -238,6 +243,8 @@ def hwe_section(calls: list[Call]) -> None:
             "samples in a population."
         )
         return
+    shown("hwe")
+    shown("holm")
     styled = corrected.style.format(lambda p: number(p, 3)).map(
         lambda p: "background-color: #fdecd0; color: #7a3d00" if p < UNLIKELY else ""
     )
@@ -300,6 +307,7 @@ def markers_section(counts: list[AlleleCounts], populations: list[str]) -> None:
     )
     overall = fst(counts)
     if overall is not None:
+        shown("fst")
         st.caption(
             f"FST over all markers: {overall:.3f} (Weir and Cockerham). 0 means "
             "the populations don't differ."
@@ -321,6 +329,7 @@ def shared_peaks_section(calls: list[Call]) -> None:
     """For markers read as a peak list, which can't be used in the other results."""
     names = ", ".join(dict.fromkeys(call.marker for call in calls))
     usable = [c for c in calls if is_usable(c.result, project().distance_config)]
+    shown("shared_peaks")
     shares = shared_peaks(presence_table(usable))
     st.markdown(f"**Samples by shared peaks** · {names}")
     with st.container(horizontal=True, vertical_alignment="bottom"):
@@ -356,6 +365,7 @@ def shared_peaks_section(calls: list[Call]) -> None:
 
 
 def run() -> None:
+    start_over()
     calls = project().calls_read_as("genotype")
     peak_lists = project().calls_read_as("peaks")
     if not calls and not peak_lists:
@@ -370,6 +380,8 @@ def run() -> None:
     title.subheader("Results")
     with tools, st.container(horizontal=True, horizontal_alignment="right"):
         settings()
+        if st.button("Cite", icon=":material/format_quote:"):
+            st.session_state["cite"] = True
         if st.button("Export", icon=":material/download:"):
             export_dialog()
     markers_note()
@@ -377,6 +389,9 @@ def run() -> None:
         genotype_results(calls)
     if peak_lists:
         shared_peaks_section(peak_lists)
+    # Last, when it is known what the page shows.
+    if st.session_state.pop("cite", False):
+        cite_dialog()
 
 
 def genotype_results(calls: list[Call]) -> None:

@@ -6,10 +6,10 @@ reason here: it sends the call to review and is shown beside the trace.
 
 from collections.abc import Iterable, Iterator
 
-from fla_pipeline.calling.evaluator import expected_stutter
+from fla_pipeline.calling.evaluator import STUTTER_LIMIT, expected_stutter
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
-from fla_pipeline.core.peak_binner import BinnedPeaks, reading_range
+from fla_pipeline.core.peak_binner import STRONG, BinnedPeaks, reading_range
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import SPIKE, Peak, RemovedPeak
 
@@ -35,7 +35,7 @@ def reasons_to_check(
     low, high = reading_range(marker, config)
     for size, height, reason in suppressed:
         # A narrow signal in several dyes at once can't be anything but a spike.
-        if reason == SPIKE or height < config.relative_peak_threshold * tallest:
+        if reason == SPIKE or height < STRONG * tallest:
             continue
         if low <= size <= high:
             yield f"A peak at {size:.1f} bp was {reason}."
@@ -79,7 +79,7 @@ def _haploid(
     for peak in binned.kept:
         ratio = peak.intensity / allele.intensity
         stutter = _is_stutter_position(peak, allele, marker, binned)
-        limit = config.stutter_ratio_threshold
+        limit = STUTTER_LIMIT
         if expected := expected_stutter(peak, [allele], marker):
             limit = expected.most / allele.intensity
         if peak is not allele and not (stutter and ratio <= limit):

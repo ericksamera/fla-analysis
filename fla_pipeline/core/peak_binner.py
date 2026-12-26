@@ -10,6 +10,8 @@ from fla_pipeline.models.peak import Peak
 ON_BIN = 0.5  # bp from the center of a bin
 SPLIT_DISTANCE = 1.5  # bp; closer peaks are usually one allele with and without +A
 EXTRA_BASE = 1.0  # bp
+STRONG = 0.3  # of the tallest peak, to count as a possible allele
+READ_BEYOND = 2  # repeats outside the range are still read, but always reviewed
 SPLIT_SHARE = 0.1  # of the taller peak, to count as its other half
 
 
@@ -24,7 +26,7 @@ class BinnedPeaks:
 
 def reading_range(marker: MarkerConfig, config: GlobalConfig) -> tuple[float, float]:
     """The marker's range plus the margin in which peaks are still read."""
-    margin = config.bin_extend * (marker.repeat_unit or 1) + ON_BIN
+    margin = READ_BEYOND * (marker.repeat_unit or 1) + ON_BIN
     # Shorter peaks are never read, so there is nothing to see below that.
     shortest = min(config.min_peak_position, marker.bins[0])
     return max(marker.bins[0] - margin, shortest), marker.bins[1] + margin
@@ -125,9 +127,7 @@ def bin_peaks(
         return BinnedPeaks(flags=[f"No peaks in range for {marker.marker}."])
 
     result = BinnedPeaks()
-    threshold = config.relative_peak_threshold * max(
-        p.intensity for p in named.values()
-    )
+    threshold = STRONG * max(p.intensity for p in named.values())
     for name, peak in named.items():  # tallest first
         binned = replace(
             peak, position=float(name), doubt=_doubt(peak, name, marker, peaks)
@@ -156,7 +156,7 @@ def bin_peaks(
     if result.faint:
         result.flags.append(
             f"{len(result.faint)} peak(s) below "
-            f"{config.relative_peak_threshold:.0%} of the tallest were ignored."
+            f"{STRONG:.0%} of the tallest were ignored."
         )
     return result
 

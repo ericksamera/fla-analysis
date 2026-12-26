@@ -49,6 +49,23 @@ class Trace:
     def is_sized(self) -> bool:
         return len(self.smap) > 0
 
+    @property
+    def usable(self) -> NDArray[np.bool_]:
+        """Scans with a real size, in ascending order. Ends of a run often have none."""
+        size = np.nan_to_num(self.smap, nan=-1.0, posinf=-1.0, neginf=-1.0)
+        before = np.maximum.accumulate(np.concatenate(([0.0], size[:-1])))
+        return size > before
+
+    def cut(
+        self, dye: str, low: float = -np.inf, high: float = np.inf
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Sizes in a range, and one dye's signal there. Both can be empty."""
+        signal = self.channels.get(dye)
+        if signal is None or len(signal) != len(self.smap):
+            return np.zeros(0), np.zeros(0)
+        shown = self.usable & (self.smap >= low) & (self.smap <= high)
+        return self.smap[shown], np.nan_to_num(signal[shown])
+
     def signals_to_dict(self) -> dict[str, Any]:
         """The large part, which only changes if the trace is sized again."""
         return {

@@ -72,7 +72,6 @@ def remove_spikes(
                     Peak(
                         peak.position,
                         height,
-                        corrected_intensity=height,
                         width=usual,
                         doubt="has a spike on top, so its height is uncertain",
                     )

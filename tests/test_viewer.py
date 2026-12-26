@@ -1,7 +1,9 @@
 """What the trace viewer is sent, and what happens when it sends something back."""
 
 import json
+import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -14,6 +16,7 @@ from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
 from fla_pipeline.project import Project
 from interface import session
+from interface.viewer import component
 from interface.viewer.actions import handle, queue
 from interface.viewer.payload import viewer_payload
 
@@ -176,3 +179,23 @@ def test_sample_list_says_what_to_look_at(state: State) -> None:
         ("1 to check", True),
         ("1 to check", True),
     ]
+
+
+def test_every_part_of_the_viewer_is_loaded_and_every_button_has_a_method() -> None:
+    folder = Path(component.__file__).parent
+    source = Path(component.__file__).read_text(encoding="utf-8")
+    scripts = {
+        path.name: path.read_text(encoding="utf-8") for path in folder.glob("*.js")
+    }
+    assert all(f'"{name}"' in source for name in scripts)
+    gallery = scripts.pop("gallery.js") + scripts["shared.js"]
+    for code in ("\n".join(scripts.values()), gallery):
+        for name in set(re.findall(r'data-do="(\w+)"', code)):
+            assert re.search(rf"^  {name}\(", code, re.MULTILINE), name
+
+
+def test_a_marker_that_is_gone_is_explained(state: State) -> None:
+    handle({"type": "review", "sample": "clean", "marker": "A", "alleles": [100, 100]})
+    state["project"].markers.clear()
+    handle({"type": "list_peaks", "marker": "A"})
+    assert "not there any more" in state["notices"][0]

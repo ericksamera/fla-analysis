@@ -1,10 +1,8 @@
 import math
-from typing import Any, Literal
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
-from fla_pipeline.config.global_config import GlobalConfig
 
 
 class Ladder(BaseModel):
@@ -62,8 +60,6 @@ class MarkerConfig(BaseModel):
     channel: str = Field(min_length=1)
     repeat_unit: int | None = Field(default=None, gt=0)
     bins: tuple[int, int]
-    stutter_direction: Literal["left", "right", "both"] | None = "both"
-    overrides: dict[str, Any] | None = None
     binning_enabled: bool = True
     ladder: Ladder | None = None  # learned when genotypes are called
     stutter: Stutter | None = None  # learned too
@@ -100,18 +96,10 @@ class MarkerConfig(BaseModel):
 
     @property
     def active_stutter(self) -> Stutter | None:
-        """What was learned, unless for another repeat, or a limit was set by hand."""
-        by_hand = "stutter_ratio_threshold" in (self.overrides or {})
-        if by_hand or not self.stutter or self.stutter.repeat_unit != self.repeat_unit:
-            return None
-        return self.stutter
-
-    def merged_with_global(self, global_cfg: GlobalConfig) -> dict[str, Any]:
-        return global_cfg.model_dump() | self._known_overrides()
-
-    def _known_overrides(self) -> dict[str, Any]:
-        overrides = self.overrides or {}
-        return {k: v for k, v in overrides.items() if k in GlobalConfig.model_fields}
+        """What was learned, unless it was for another repeat."""
+        if self.stutter and self.stutter.repeat_unit == self.repeat_unit:
+            return self.stutter
+        return None
 
     # Checked per field, so a rejected edit leaves the old value in place.
     @field_validator("bins")
@@ -127,5 +115,4 @@ class MarkerConfig(BaseModel):
     def _check_marker(self) -> "MarkerConfig":
         if self.binning_enabled and self.repeat_unit is None:
             raise ValueError("repeat_unit is required when binning is enabled")
-        GlobalConfig.model_validate(self._known_overrides())
         return self

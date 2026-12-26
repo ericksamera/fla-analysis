@@ -188,8 +188,7 @@ def candidate_peaks(
     sample: Sample, marker: MarkerConfig, config: GlobalConfig
 ) -> dict[int, Candidate]:
     """Every peak that could be an allele, by name, including those calling ignored."""
-    cfg = GlobalConfig(**marker.merged_with_global(config))
-    detected = name_peaks((sample.peaks or {}).get(marker.channel, []), marker, cfg)
+    detected = name_peaks((sample.peaks or {}).get(marker.channel, []), marker, config)
     candidates = {n: Candidate(p.position, p.intensity) for n, p in detected.items()}
 
     removed = [
@@ -198,10 +197,10 @@ def candidate_peaks(
             marker.channel, []
         )
     ]
-    for name, peak in name_peaks(removed, marker, cfg).items():
+    for name, peak in name_peaks(removed, marker, config).items():
         candidates.setdefault(name, Candidate(peak.position, peak.intensity, peak.note))
 
-    for name, peak in _small_peaks(sample, marker, cfg).items():
+    for name, peak in _small_peaks(sample, marker, config).items():
         reason = "below the minimum height"
         candidates.setdefault(name, Candidate(peak.position, peak.intensity, reason))
     return dict(sorted(candidates.items()))
@@ -211,17 +210,13 @@ def _small_peaks(
     sample: Sample, marker: MarkerConfig, config: GlobalConfig
 ) -> dict[int, Peak]:
     """The clearest few peaks under the minimum height."""
-    if sample.trace is None or marker.channel not in sample.trace.channels:
+    if sample.trace is None:
         return {}
-    smap, signal = sample.trace.smap, sample.trace.channels[marker.channel]
-    length = min(len(smap), len(signal))
-    low, high = reading_range(marker, config)
-    window = (smap[:length] >= low) & (smap[:length] <= high)
-    if window.sum() < 3:
+    sizes, signal = sample.trace.cut(marker.channel, *reading_range(marker, config))
+    if len(sizes) < 3:
         return {}
-    smap, signal = smap[:length][window], signal[:length][window]
     floor = max(SMALLEST_CHOICE, 0.05 * float(signal.max()))
-    found = channel_peaks(smap, signal, floor, config, min_prominence=floor / 2)
+    found = channel_peaks(sizes, signal, floor, config, min_prominence=floor / 2)
     small = [p for p in found if p.intensity < config.min_peak_height]
     small = sorted(small, key=lambda p: p.intensity, reverse=True)[:MOST_SMALL_PEAKS]
     return name_peaks(small, marker, config)

@@ -10,7 +10,7 @@ from fla_pipeline.analysis.standouts import (
     settings_problem,
     usual_range,
 )
-from fla_pipeline.config import GlobalConfig, MarkerConfig
+from fla_pipeline.config import MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
 from fla_pipeline.models.call import Call, genotype_text, short_text
 from fla_pipeline.models.genotype import PEAK_LIST
@@ -18,7 +18,7 @@ from fla_pipeline.models.sample import Sample
 from fla_pipeline.project import Project
 from interface.colors import DYES
 from interface.session import called_markers, sample_labels
-from interface.viewer.payload import reasons_of, usable_scans
+from interface.viewer.payload import reasons_of
 
 STEP = 0.1  # bp between points, about as fine as the instrument measures
 MARGIN = 4  # repeats shown on both sides of the usual alleles
@@ -43,8 +43,7 @@ def gallery_payload(
         if m.marker in every
     }
     calls = every[marker_name]
-    config = GlobalConfig(**marker.merged_with_global(project.config))
-    low, high = reading_range(marker, config)
+    low, high = reading_range(marker, project.config)
     # Nothing was measured beyond the longest size in the files.
     sizes = [
         float(trace.smap.max())
@@ -184,14 +183,11 @@ def _around(
 
 def _signal(sample: Sample, marker: MarkerConfig, grid: np.ndarray) -> dict[str, Any]:
     """The trace at evenly spaced sizes, so that sizes are only sent once."""
-    trace, dye = sample.trace, marker.channel
-    signal = trace.channels.get(dye) if trace else None
-    if trace is None or signal is None or len(signal) != len(trace.smap):
+    dye = marker.channel
+    sizes, signal = sample.trace.cut(dye) if sample.trace else (np.zeros(0),) * 2
+    if not len(sizes):
         return {"y": [], "peaks": []}
-    keep = usable_scans(trace)
-    if not keep.any():
-        return {"y": [], "peaks": []}
-    y = np.interp(grid, trace.smap[keep], np.nan_to_num(signal[keep]), left=0, right=0)
+    y = np.interp(grid, sizes, signal, left=0, right=0)
     return {
         "y": y.round().astype(int).tolist(),
         # Detected peaks only, so that a spike does not set the scale.

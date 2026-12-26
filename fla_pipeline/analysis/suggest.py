@@ -20,6 +20,7 @@ UNKNOWN_REPEAT = 3  # for the room, if the repeat could not be found
 
 SHORTEST_STEP, LONGEST_STEP = 1.6, 6.5  # bp from an allele to its stutter
 STEP = 0.05
+NEARBY = 30  # bp around the allele, to know how high the background is
 LEAST_STUTTER = 0.01  # of the allele
 STANDS_OUT = 1.5  # times what is around it
 
@@ -152,14 +153,12 @@ def _repeat_from_stutter(alleles: list[tuple[Sample, Peak]], dye: str) -> int | 
     distances = np.arange(1.0, LONGEST_STEP + 1, STEP)
     profiles = []
     for sample, allele in alleles:
-        trace = sample.trace
-        signal = trace.channels.get(dye) if trace else None
-        if trace is None or signal is None or len(signal) != len(trace.smap):
+        if sample.trace is None:
             continue
-        near = abs(trace.smap - allele.position) <= 30
-        if near.sum() < 3:
+        middle = allele.position
+        sizes, heights = sample.trace.cut(dye, middle - NEARBY, middle + NEARBY)
+        if len(sizes) < 3:
             continue
-        sizes, heights = trace.smap[near], signal[near]
         base = float(np.median(heights))
         shares = np.interp(allele.position - distances, sizes, heights - base)
         profiles.append(shares / allele.intensity)

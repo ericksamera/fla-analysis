@@ -47,43 +47,48 @@ are in the marker table and the sample list, which the project keeps for the nex
 
 `fla_pipeline/` does the analysis and never imports Streamlit. `interface/` is the app.
 
-| To change...                                       | Look in                             |
-| -------------------------------------------------- | ----------------------------------- |
-| Settings, their defaults and allowed ranges        | `fla_pipeline/config/`              |
-| File loading, peak detection, binning, saturation  | `fla_pipeline/core/`                |
-| How peaks become a genotype, and its confidence    | `fla_pipeline/calling/`             |
-| Recognizing the size standard                      | `core/size_standard.py`             |
-| Telling dye spikes from DNA                        | `core/spikes.py`                    |
-| Lining up samples whose sizes are off              | `core/sizing.py`                    |
-| Which peaks a peak list holds                      | `calling/peak_list.py`              |
-| Comparing samples by shared peaks                  | `analysis/shared_peaks.py`          |
-| Reasons to send a call to review                   | `calling/doubts.py`                 |
-| Repeats, controls and blanks                       | `fla_pipeline/repeats.py`           |
-| Marker pools, and joining the files of a sample    | `fla_pipeline/pools.py`             |
-| The sample list and the table of all markers       | `sample_list.py`, `marker_table.py` |
-| Where bins are and what alleles are called         | `core/ladder.py`                    |
-| How much a marker usually stutters                 | `core/stutter.py`                   |
-| The order of the steps                             | `fla_pipeline/pipeline.py`          |
-| Manual review rules and history                    | `fla_pipeline/review.py`            |
-| Distances between samples and populations          | `analysis/distance.py`              |
-| Marker check, and the calls behind its warnings    | `marker_check.py`, `suspects.py`    |
-| Trees and branch support                           | `analysis/tree.py`                  |
-| Diversity, HWE, FST                                | `fla_pipeline/analysis/`            |
-| Tables and export formats                          | `fla_pipeline/export/`              |
-| A project: calling, renaming, saving, loading      | `fla_pipeline/project.py`           |
-| A screen                                           | `interface/pages/`                  |
-| The trace viewer: what it draws, and its shortcuts | `interface/viewer/viewer.js`        |
-| The gallery                                        | `gallery.py`, `gallery.js`          |
-| What the trace viewer and the gallery share        | `interface/viewer/shared.js`        |
-| Which alleles are far from the usual ones          | `analysis/standouts.py`             |
-| Suggesting a range and repeat length               | `analysis/suggest.py`               |
-| The size standard view                             | `interface/viewer/standard.js`      |
-| What the trace viewer is given, and can change     | `payload.py`, `actions.py`          |
-| Opening, saving and exporting files                | `interface/components/`             |
-| What a project file and an autosave hold           | `fla_pipeline/project_file.py`      |
-| Keeping unsaved work in the browser                | `autosave.py`, `autosave.js`        |
-| Plots                                              | `interface/plotting/`               |
-| What the app remembers between clicks              | `interface/session.py`              |
+| To change...                                      | Look in                             |
+| ------------------------------------------------- | ----------------------------------- |
+| Settings, their defaults and allowed ranges       | `fla_pipeline/config/`              |
+| File loading, peak detection, binning, saturation | `fla_pipeline/core/`                |
+| How peaks become a genotype, and its confidence   | `fla_pipeline/calling/`             |
+| Recognizing the size standard                     | `core/size_standard.py`             |
+| Telling dye spikes from DNA                       | `core/spikes.py`                    |
+| Lining up samples whose sizes are off             | `core/sizing.py`                    |
+| Which peaks a peak list holds                     | `calling/peak_list.py`              |
+| Comparing samples by shared peaks                 | `analysis/shared_peaks.py`          |
+| Reasons to send a call to review                  | `calling/doubts.py`                 |
+| Repeats, controls and blanks                      | `fla_pipeline/repeats.py`           |
+| Marker pools, and joining the files of a sample   | `fla_pipeline/pools.py`             |
+| The sample list and the table of all markers      | `sample_list.py`, `marker_table.py` |
+| Where bins are and what alleles are called        | `core/ladder.py`                    |
+| How much a marker usually stutters                | `core/stutter.py`                   |
+| The order of the steps                            | `fla_pipeline/pipeline.py`          |
+| Manual review rules and history                   | `fla_pipeline/review.py`            |
+| Distances between samples and populations         | `analysis/distance.py`              |
+| Marker check, and the calls behind its warnings   | `marker_check.py`, `suspects.py`    |
+| Trees and branch support                          | `analysis/tree.py`                  |
+| Which papers to cite for each method              | `fla_pipeline/references.py`        |
+| Diversity, HWE, FST                               | `fla_pipeline/analysis/`            |
+| Tables and export formats                         | `fla_pipeline/export/`              |
+| A project: calling, renaming, saving, loading     | `fla_pipeline/project.py`           |
+| The parts of the Markers page                     | `marker_suggest.py`, `bins.py`      |
+| A screen                                          | `interface/pages/`                  |
+| The trace viewer: its toolbar and shortcuts       | `interface/viewer/viewer.js`        |
+| What the trace viewer draws                       | `interface/viewer/drawing.js`       |
+| The tabs under a trace                            | `interface/viewer/panels.js`        |
+| Selecting a range, and making a marker of it      | `interface/viewer/selection.js`     |
+| The gallery                                       | `gallery.py`, `gallery.js`          |
+| What the trace viewer and the gallery share       | `interface/viewer/shared.js`        |
+| Which alleles are far from the usual ones         | `analysis/standouts.py`             |
+| Suggesting a range and repeat length              | `analysis/suggest.py`               |
+| The size standard view                            | `interface/viewer/standard.js`      |
+| What the trace viewer is given, and can change    | `payload.py`, `actions.py`          |
+| Opening, saving and exporting files               | `interface/components/`             |
+| What a project file and an autosave hold          | `fla_pipeline/project_file.py`      |
+| Keeping unsaved work in the browser               | `autosave.py`, `autosave.js`        |
+| Plots                                             | `interface/plotting/`               |
+| What the app remembers between clicks             | `interface/session.py`              |
 
 The trace viewer keeps zoom, dyes and chosen peaks in the browser. Anything that changes
 the project comes back to Python as one action, such as `review` or `genotype`. There is
@@ -92,8 +97,10 @@ no build step: edit `viewer.js` or `viewer.css` and restart the app.
 The marker check follows Micro-Checker. In simulations with 48 samples, fewer than 1 in 20 sets of ten
 good markers had a false warning, and about 9 in 10 markers with 20% null alleles were found.
 
-To add a calling strategy, subclass `BaseDiploidCaller` in `calling/callers.py`. To add
-an export format, subclass `ExporterBase` and list it in `export/__init__.py`. Statistics
+Numbers behind the calling rules are named at the top of the file that uses them, such as
+`calling/evaluator.py`. Only what someone may want to change is a setting.
+
+To add an export format, subclass `ExporterBase` and list it in `export/__init__.py`. Statistics
 and exports take the `Call` objects from `Project.analysis_calls()`, which leaves out
 doubtful calls, so every result is based on the same ones.
 
@@ -103,6 +110,13 @@ gives for a small dataset are in `tests/reference.py`, `test_analysis.py` and
 
 If a change can alter genotypes, raise `CALLING_RULES` in `pipeline.py`. Saved projects
 will then ask to be called again.
+
+## Citing
+
+**Cite** on the Results page lists the papers behind the results on screen, and saves them
+for Zotero or EndNote. To cite FLAre itself, see `CITATION.cff`. When you release a new
+version, change it there and in `fla_pipeline/config/version.py`, and say what changed in
+`CHANGELOG.md`.
 
 ## Before committing
 

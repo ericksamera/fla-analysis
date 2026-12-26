@@ -22,7 +22,16 @@ def _joined(*names: str) -> str:
 _viewer = st.components.v2.component(
     "flare_trace_viewer",
     css=_joined("viewer.css"),
-    js=_joined("shared.js", "viewer.js", "standard.js"),
+    js=_joined(
+        "shared.js",
+        "viewer.js",
+        "drawing.js",
+        "panels.js",
+        "selection.js",
+        "export.js",
+        "samples.js",
+        "standard.js",
+    ),
     isolate_styles=False,
 )
 _gallery = st.components.v2.component(

@@ -16,6 +16,7 @@ from fla_pipeline.analysis.tree import (
     newick,
 )
 from fla_pipeline.config.distance_config import TreeMethod
+from interface.components.cite import shown
 from interface.plotting.population_plots import MIN_SUPPORT, plot_pcoa, plot_tree
 from interface.session import open_traces, project, sample_labels, worked_out
 
@@ -67,6 +68,8 @@ def show_closeness(
     """Draw a map or a tree. Selecting a sample in it opens its traces."""
     names = distances.names
     matrix = distances.matrix
+    if view == MAP and len(names) > 1:
+        shown("map")
     if of_samples:
         labels = sample_labels(names)
         populations = project().joined().populations
@@ -85,11 +88,21 @@ def show_closeness(
     elif len(names) < 2:
         st.info("A map needs at least two samples.")
     else:
-        coordinates, _ = perform_pcoa(matrix)
+        coordinates, explained = perform_pcoa(matrix)
         figure = plot_pcoa(
-            pd.DataFrame(coordinates, index=names), labels, groups, not of_samples
+            pd.DataFrame(coordinates, index=names),
+            labels,
+            groups,
+            explained.tolist(),
+            show_names=not of_samples,
         )
         _show_figure(figure, f"map_{key}", of_samples)
+        places = len({(round(x, 6), round(y, 6)) for x, y in coordinates})
+        if of_samples and places < len(names):
+            st.caption(
+                f"{len(names)} samples are in {places} places. A larger point holds "
+                "more samples that can't be told apart here."
+            )
 
 
 def _show_tree(
@@ -117,7 +130,9 @@ def _show_tree(
         tree = worked_out(f"tree_{key}", [*identity, support], work)
     figure = plot_tree(tree, labels, groups)
     _show_figure(figure, f"tree_{key}", of_samples)
+    shown(method)
     if support:
+        shown("support")
         text = (
             f"Numbers show how many of {RESAMPLES} trees from resampled markers had "
             f"the same branch. Those below {MIN_SUPPORT} are hidden."

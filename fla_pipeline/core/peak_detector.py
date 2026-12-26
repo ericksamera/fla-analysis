@@ -106,7 +106,6 @@ def channel_peaks(
                 intensity=round(top.height, 2),
                 saturated=True,
                 note="Saturated; height estimated from the sides of the peak.",
-                corrected_intensity=round(top.height, 2),
                 width=top.width,
                 doubt=(
                     ""
@@ -128,7 +127,6 @@ def channel_peaks(
             Peak(
                 round(float(smap[scan]), 2),
                 height,
-                corrected_intensity=height,
                 width=round(width_at_half_height(smap, trace, scan), 3),
             )
         )

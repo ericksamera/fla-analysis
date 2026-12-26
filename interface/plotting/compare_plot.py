@@ -24,16 +24,12 @@ def plot_compared(
         subplot_titles=titles,
     )
     for row, sample in enumerate(samples, 1):
-        trace = sample.trace
-        if trace is None or marker.channel not in trace.channels:
+        if sample.trace is None:
             continue
-        signal = trace.channels[marker.channel]
-        length = min(len(signal), len(trace.smap))
-        sizes = trace.smap[:length]
-        shown = (sizes >= low) & (sizes <= high)
+        sizes, signal = sample.trace.cut(marker.channel, low, high)
         fig.add_scatter(
-            x=sizes[shown],
-            y=signal[:length][shown],
+            x=sizes,
+            y=signal,
             mode="lines",
             line=dict(color=DYES.get(marker.channel) or "#31333f", width=1.5),
             hovertemplate="%{x:.1f} bp, %{y:,.0f}<extra></extra>",
@@ -42,7 +38,7 @@ def plot_compared(
             col=1,
         )
         # Never closer than the minimum height, or noise would look like peaks.
-        top = max(float(signal[:length][shown].max(initial=0)), config.min_peak_height)
+        top = max(float(signal.max(initial=0)), config.min_peak_height)
         fig.update_yaxes(range=[-0.03 * top, 1.08 * top], row=row, col=1)
     # Titles start at the left edge, like the ones around the figure.
     fig.update_annotations(x=0, xanchor="left", font_size=14)

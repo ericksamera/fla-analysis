@@ -22,8 +22,6 @@ class DistanceConfig(BaseModel):
     # With pools, a sample can lack many markers. Below this share of them, its distances
     # say too little to be shown.
     min_marker_share: float = Field(default=0.5, ge=0.0, le=1.0)
-    confidence_filter_enabled: bool = True
-    marker_exclusion_enabled: bool = True
 
     @field_validator("metric", mode="before")
     @classmethod

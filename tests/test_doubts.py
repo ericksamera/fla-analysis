@@ -10,7 +10,7 @@ from fla_pipeline.config import GlobalConfig, Ladder
 from fla_pipeline.models.peak import RemovedPeak
 from fla_pipeline.project import Project
 
-HAPLOID = GlobalConfig(ploidy=1, diploid_strategy="haploid")
+HAPLOID = GlobalConfig(ploidy=1)
 FOURS = {
     "repeat_unit": 4,
     "ladder": Ladder(position=100, name=100, step=4, repeat_unit=4, fixed=True),
@@ -104,10 +104,10 @@ def test_every_result_uses_the_same_calls() -> None:
 
 def test_calling_again_reports_changed_genotypes() -> None:
     project = Project(
-        {"s": traced_sample("s", {100: 9_000, 110: 1_500})},
+        {"s": traced_sample("s", {100: 9_000, 110: 4_500})},
         [make_marker(bins=(90, 120))],
     )
     assert project.call_all() == []
-    project.config.relative_peak_threshold = 0.1
+    project.config.min_peak_height = 6_000
     (change,) = project.call_all()
-    assert (change.before, change.after) == ([100, 100], [100, 110])
+    assert (change.before, change.after) == ([100, 110], [100, 100])

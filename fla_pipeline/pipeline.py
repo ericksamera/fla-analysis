@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from fla_pipeline.calling.callers import get_diploid_caller
+from fla_pipeline.calling.callers import call_genotype
 from fla_pipeline.calling.doubts import reasons_to_check
 from fla_pipeline.calling.peak_list import call_peak_list
 from fla_pipeline.config import GlobalConfig, MarkerConfig
@@ -46,32 +46,20 @@ def call_marker(
     small: Iterable[Peak] = (),
 ) -> GenotypeResult:
     """Call one marker from all the peaks in its channel."""
-    cfg = GlobalConfig(**marker.merged_with_global(config))
-    if cfg.ploidy > 2:
+    if config.ploidy > 2:
         raise NotImplementedError("Polyploid genotype calling is not yet supported.")
     if marker.lists_peaks:
-        return call_peak_list([*peaks, *small], marker, cfg)
+        return call_peak_list([*peaks, *small], marker, config)
 
-    binned = bin_peaks(peaks, marker, cfg)
+    binned = bin_peaks(peaks, marker, config)
     binned.faint += [
         replace(peak, position=float(name))
-        for name, peak in name_peaks(small, marker, cfg).items()
+        for name, peak in name_peaks(small, marker, config).items()
     ]
-    genotype = get_diploid_caller(cfg.diploid_strategy).call_genotype(
-        binned.kept, marker, cfg, max_liz_intensity=max_liz_intensity
-    )
+    genotype = call_genotype(binned.kept, marker, config.ploidy, max_liz_intensity)
     genotype.qc_flags = genotype.qc_flags + binned.flags
-    for reason in reasons_to_check(genotype, binned, marker, cfg, suppressed):
+    for reason in reasons_to_check(genotype, binned, marker, config, suppressed):
         genotype.add_doubt(reason)
-
-    if genotype.confidence < cfg.min_genotype_confidence:
-        genotype.qc_flags.append(
-            f"Genotype confidence {genotype.confidence:.2f} below threshold "
-            f"({cfg.min_genotype_confidence}). Call suppressed."
-        )
-        genotype.alleles = []
-        genotype.is_valid = False
-        genotype.confidence = 0.0
     return genotype
 
 
@@ -149,8 +137,7 @@ def bin_offsets(
         # Bins 1 bp apart are too close to tell a shift from another allele.
         if marker.active_ladder is None or marker.active_ladder.step < 1.5:
             continue
-        cfg = GlobalConfig(**marker.merged_with_global(config))
-        sizes = sizes_for_ladder(own_peaks(peaks, marker, markers), marker, cfg)
+        sizes = sizes_for_ladder(own_peaks(peaks, marker, markers), marker)
         # One allele with and without +A is off the bins in every sample.
         sizes = [
             size
@@ -177,16 +164,15 @@ def learn_ladders(
     """Copies of the markers, with bins fitted to the peaks of all samples."""
     learned = []
     for marker in markers:
-        cfg = GlobalConfig(**marker.merged_with_global(config))
         own = [
             own_peaks(peaks, marker, markers_in(markers, pool))
             for peaks, pool in zip(samples, pools)
             if marker.pool in ("", pool)
         ]
         # Only a split peak shows which of its halves has the full length.
-        halves = [full_length(p, marker, cfg) for p in own if marker.reads_longer]
+        halves = [full_length(p, marker, config) for p in own if marker.reads_longer]
         sizes = [size for size in halves if size is not None] or [
-            size for peaks in own for size in sizes_for_ladder(peaks, marker, cfg)
+            size for peaks in own for size in sizes_for_ladder(peaks, marker)
         ]
         learned.append(
             marker.model_copy(update={"ladder": learn_ladder(sizes, marker)})
@@ -208,12 +194,11 @@ def learn_stutters(
         shares = [
             measure(
                 own_peaks(own, marker, markers_in(markers, pool)),
-                trace.smap,
-                trace.channels[marker.channel],
+                trace,
                 marker,
             )
             for trace, own, pool in zip(traces, peaks, pools)
-            if marker.pool in ("", pool) and marker.channel in trace.channels
+            if marker.pool in ("", pool)
         ]
         learned.append(
             marker.model_copy(update={"stutter": learn_stutter(shares, marker)})
@@ -288,7 +273,7 @@ def process_samples(
     return markers
 
 
-def run_pipeline(
+def call_file(
     file_path: str, config: GlobalConfig, markers: list[MarkerConfig], pool: str = ""
 ) -> dict[str, Any]:
     """Analyze a file and return JSON-ready results for the command line."""
