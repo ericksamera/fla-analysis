@@ -33,24 +33,30 @@ def keep_range(marker: MarkerConfig) -> None:
     kept[marker.marker_uid] = marker.bins
 
 
-def suggest_section(marker: MarkerConfig) -> None:
-    """A range and repeat that fit the peaks. Shown unasked if some alleles are outside."""
+def suggest_button(marker: MarkerConfig) -> None:
+    if project().samples and st.button(
+        "Suggest from peaks",
+        icon=":material/auto_fix_high:",
+        help="Works out the range and repeat length from the peaks of all samples",
+    ):
+        st.session_state["suggest_for"] = marker.marker_uid
+        st.rerun()
+
+
+def suggest_section(marker: MarkerConfig) -> bool:
+    """A range and repeat that fit the peaks. Shown unasked if some alleles are outside.
+
+    Returns whether there was anything to show.
+    """
     uid = marker.marker_uid
     if not project().samples:
-        return
+        return False
     found = suggest_settings(project(), marker)
     asked = st.session_state.get("suggest_for") == uid
     kept = st.session_state.get("range_kept", {}).get(uid) == marker.bins
     missed = found.outside if found and not found.fits(marker) and not kept else 0
     if not (asked or missed or problem_of(marker)):
-        if st.button(
-            "Suggest from peaks",
-            icon=":material/auto_fix_high:",
-            help="Works out the range and repeat length from the peaks of all samples",
-        ):
-            st.session_state["suggest_for"] = uid
-            st.rerun()
-        return
+        return False
     with st.container(border=True, horizontal=True, vertical_alignment="center"):
         if found is None:
             st.markdown(
@@ -94,3 +100,4 @@ def suggest_section(marker: MarkerConfig) -> None:
                 st.button("Keep mine", on_click=keep_range, args=(marker,))
         if asked:
             st.button("Close", on_click=st.session_state.pop, args=("suggest_for",))
+    return True

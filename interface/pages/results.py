@@ -32,7 +32,6 @@ from interface.components.closeness import (
     show_closeness,
     tree_method,
 )
-from interface.components.files import export_dialog
 from interface.components.known_samples import left_out_text
 from interface.components.marker_check import markers_note
 from interface.session import project, sample_labels, worked_out
@@ -382,8 +381,6 @@ def run() -> None:
         settings()
         if st.button("Cite", icon=":material/format_quote:"):
             st.session_state["cite"] = True
-        if st.button("Export", icon=":material/download:"):
-            export_dialog()
     markers_note()
     if calls:
         genotype_results(calls)

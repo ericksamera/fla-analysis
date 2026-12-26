@@ -48,7 +48,7 @@ def make_bin_figure(
         )
     low, high = reading_range(marker, config)
     fig.update_layout(
-        height=400,
+        height=360,
         margin=dict(t=10, b=10, l=10, r=10),
         legend=dict(orientation="h", y=1.02, yanchor="bottom"),
         xaxis=dict(title="Size (bp)", range=[low, high]),

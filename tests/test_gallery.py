@@ -13,8 +13,9 @@ from fla_pipeline.analysis.standouts import settings_problem, usual_range
 from fla_pipeline.models.sample import BLANK
 from fla_pipeline.project import Project
 from interface import session
-from interface.viewer.actions import handle
+from interface.viewer.actions import handle, queue
 from interface.viewer.gallery import gallery_payload
+from interface.viewer.payload import viewer_payload
 
 State = dict[str, Any]
 
@@ -76,7 +77,7 @@ def test_calls_that_stand_out_come_first(state: State) -> None:
     found = groups(state)
     assert list(found) == ["Stands out", "120/124", "Empty blanks"]
     assert [s["id"] for s in found["Stands out"]] == ["far", "empty"]
-    assert found["Stands out"][0]["why"] == "88 is far from all the others."
+    assert found["Stands out"][0]["why"] == "88 is far from the usual alleles, 120–124."
     assert not found["Empty blanks"][0]["open"]
     # The view fits the usual alleles, and every trace has the same sizes.
     data = gallery_payload(state["project"], "A", "s0", 0.8)
@@ -87,6 +88,36 @@ def test_calls_that_stand_out_come_first(state: State) -> None:
     first = found["120/124"][0]
     tallest = first["y"].index(max(first["y"]))
     assert data["from"] + tallest * data["step"] == pytest.approx(120, abs=0.2)
+
+
+def test_a_far_allele_is_to_check_on_every_page(state: State) -> None:
+    project = state["project"]
+    result = results_of(project.samples["far"])["A"]
+    assert result.alleles == [88, 88]
+    assert review.call_status(result) == review.CHECK
+    assert ("far", "A") in queue()
+    assert "far" not in {c.sample_id for c in project.analysis_calls() if c.alleles}
+    # A person can still say that it is real, also after calling again.
+    handle({"type": "decide", "samples": ["far"], "marker": "A"})
+    project.call_all()
+    result = results_of(project.samples["far"])["A"]
+    assert review.call_status(result) == review.ACCEPTED
+
+
+def test_one_sample_starts_at_the_usual_alleles_and_its_own(state: State) -> None:
+    project = state["project"]
+    project.markers[0].bins = (60, 200)
+    project.call_all()
+
+    def look(name: str) -> list[float]:
+        return viewer_payload(project, name, "A", [], 0.8)["call"]["look"]
+
+    assert look("s0") == look("empty") == [112, 132]
+    assert look("far") == [80, 132]
+    # Not if the marker is hardly wider than that.
+    project.markers[0].bins = (112, 130)
+    project.call_all()
+    assert look("s0") is None
 
 
 def test_a_group_is_accepted_and_undone_in_one_step(state: State) -> None:

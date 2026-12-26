@@ -71,6 +71,7 @@ are in the marker table and the sample list, which the project keeps for the nex
 | Which papers to cite for each method              | `fla_pipeline/references.py`        |
 | Diversity, HWE, FST                               | `fla_pipeline/analysis/`            |
 | Tables and export formats                         | `fla_pipeline/export/`              |
+| The example on the start page                     | `fla_pipeline/example.py`           |
 | A project: calling, renaming, saving, loading     | `fla_pipeline/project.py`           |
 | The parts of the Markers page                     | `marker_suggest.py`, `bins.py`      |
 | A screen                                          | `interface/pages/`                  |

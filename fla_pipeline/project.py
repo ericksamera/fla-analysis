@@ -8,6 +8,7 @@ from typing import Any, NamedTuple
 from pydantic import BaseModel
 
 from fla_pipeline.analysis.distance import is_usable
+from fla_pipeline.analysis.standouts import usual_range
 from fla_pipeline.config import DistanceConfig, GlobalConfig, MarkerConfig
 from fla_pipeline.config.version import __VERSION__
 from fla_pipeline.marker_table import Row
@@ -121,6 +122,13 @@ class Project:
 
     def calls_of(self, marker: MarkerConfig) -> list[Call]:
         return [call for call in self.calls() if call.marker == marker.marker]
+
+    def usual_alleles(self, marker: MarkerConfig) -> tuple[int, int] | None:
+        """The shortest and longest of the usual ones, if there are enough samples."""
+        return usual_range(
+            (call.alleles for call in self.calls_of(marker) if not call.role),
+            marker.repeat_unit,
+        )
 
     def calls_read_as(self, read_as: str) -> list[Call]:
         """Calls of markers read as "genotype", or as "peaks", for use in results."""

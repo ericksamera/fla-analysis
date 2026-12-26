@@ -281,7 +281,7 @@ Object.assign(Viewer.prototype, {
     const [first, last] = this.full;
     const toX = (size) => ((size - first) / (last - first)) * width;
     const dyes = this.calling ? [call.dye] : this.shownDyes();
-    let top = this.data.standard ? this.standardTop() : 100;
+    let top = this.data.standard ? this.standardTop() : this.lowestTop();
     const start = last > PRIMER_END * 1.2 ? firstAt(trace.x, PRIMER_END) : 0;
     // The leftover primer would hide the peaks of a size standard.
     for (const dye of this.data.standard ? [] : dyes) {

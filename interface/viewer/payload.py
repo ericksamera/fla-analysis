@@ -7,6 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from fla_pipeline import review
+from fla_pipeline.analysis.standouts import where_to_look
 from fla_pipeline.calling.peak_list import unsure_peaks
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
@@ -284,6 +285,10 @@ def _call(
         "high": marker.bins[1],
         "from": low,
         "to": high,
+        # The part to start with, if the whole range would make the peaks tiny.
+        "look": where_to_look(
+            marker, project.usual_alleles(marker), low, high, result.alleles
+        ),
         "bins": (
             [{"name": n, "x": x} for n, x in ladder.bins_between(low, high).items()]
             if ladder

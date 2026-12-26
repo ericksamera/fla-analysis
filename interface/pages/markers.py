@@ -13,7 +13,11 @@ from interface.colors import MARKER_DYES
 from interface.components.bins import BY_HAND, LEARNED, NONE, bins_section, set_bin_mode
 from interface.components.files import add_files_dialog
 from interface.components.marker_check import marker_check_section
-from interface.components.marker_suggest import problem_of, suggest_section
+from interface.components.marker_suggest import (
+    problem_of,
+    suggest_button,
+    suggest_section,
+)
 from interface.components.peak_list import peak_list_section
 from interface.components.tables import marker_table_dialog
 from interface.session import (
@@ -142,8 +146,8 @@ def edit_pool(marker: MarkerConfig) -> None:
         st.rerun()
 
 
-def edit_reading(marker: MarkerConfig) -> None:
-    """Choose between a genotype and a peak list."""
+def edit_reading(marker: MarkerConfig, offer_suggestion: bool) -> None:
+    """Choose between a genotype and a peak list, in one row with smaller choices."""
     names = {"genotype": "Genotype", "peaks": "Peak list"}
     uid = marker.marker_uid
     with st.container(horizontal=True, vertical_alignment="bottom"):
@@ -171,6 +175,9 @@ def edit_reading(marker: MarkerConfig) -> None:
                 marker_changed()
                 st.rerun()
         edit_pool(marker)
+        if offer_suggestion:
+            st.space("stretch")
+            suggest_button(marker)
     if chosen and chosen != marker.read_as:
         read_marker_as(marker, chosen)
         st.rerun()
@@ -205,10 +212,10 @@ def edit_split_peaks(marker: MarkerConfig) -> None:
     count = split_samples(project(), marker)
     if not count and marker.split_peaks == "check":
         return
-    with st.container(border=True):
+    where = f"Peaks 1 bp apart in {count} sample{'' if count == 1 else 's'}"
+    with st.expander(f"{where} · **{SPLIT_CHOICES[marker.split_peaks][0]}**"):
         st.markdown(
-            f"**Peaks 1 bp apart in {count} sample{'' if count == 1 else 's'}** · PCR "
-            "often adds one extra base to some copies, which splits one allele into "
+            "PCR often adds one extra base to some copies, which splits one allele into "
             "two peaks. Choose once, so that every sample is read the same way."
         )
         chosen = st.radio(
@@ -361,8 +368,8 @@ def run() -> None:
         return
     pools_overview()
     edit_marker(marker)
-    suggest_section(marker)
-    edit_reading(marker)
+    has_suggestion = suggest_section(marker)
+    edit_reading(marker, offer_suggestion=not has_suggestion)
     if not marker.lists_peaks:
         edit_split_peaks(marker)
     if marker.lists_peaks:

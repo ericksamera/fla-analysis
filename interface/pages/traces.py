@@ -3,11 +3,14 @@
 import streamlit as st
 
 from fla_pipeline.config.version import __VERSION__
+from fla_pipeline.example import example_project
 from interface.components.autosave import unsaved_work
 from interface.components.files import add_files, empty_pickers, file_pickers
 from interface.session import (
+    open_project,
     project,
     review_threshold,
+    set_notices,
     viewed,
     viewed_gallery,
     views_standard,
@@ -44,6 +47,16 @@ STEPS = (
 )
 
 
+def open_example() -> None:
+    open_project(example_project())
+    set_notices(
+        [
+            "These samples are made up, to try FLAre with. Clear removes them, so that "
+            "you can add your own."
+        ]
+    )
+
+
 def splash() -> None:
     st.title("FLAre")
     st.markdown("**Fragment analysis, from trace to genotype**")
@@ -54,6 +67,9 @@ def splash() -> None:
             "A saved project (.zip) or a marker list (.json) can be dropped here too. Files "
             "without sizes are sized from their GeneScan 500 or 600 LIZ standard."
         )
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.button("Try an example", icon=":material/science:", on_click=open_example)
+        st.caption("A made-up plate of 42 samples and six markers, to look around in.")
     if project().markers:
         count = len(project().markers)
         st.success(f"{count} marker{'s' if count > 1 else ''} loaded. Now add samples.")

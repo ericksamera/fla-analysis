@@ -149,7 +149,12 @@ def sample_labels(sample_ids: Iterable[str]) -> dict[str, str]:
 
 def load_project(data: dict[str, Any]) -> None:
     """Validate a saved project, then replace the current one with it."""
-    st.session_state["project"] = Project.from_dict(data)
+    open_project(Project.from_dict(data))
+    set_notices(project_warnings(data))
+
+
+def open_project(new: Project) -> None:
+    st.session_state["project"] = new
     for key in (
         "unsaved_changes",
         "changed_calls",
@@ -162,7 +167,6 @@ def load_project(data: dict[str, Any]) -> None:
         "roles_dismissed",
     ):
         st.session_state.pop(key, None)
-    set_notices(project_warnings(data))
 
 
 def note_change() -> None:

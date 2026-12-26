@@ -1,0 +1,61 @@
+"""The made-up plate on the start page."""
+
+from typing import Any
+
+from helpers import APP, button, open_page, project_in, results_of
+from streamlit.testing.v1 import AppTest
+
+from fla_pipeline import example, review
+from fla_pipeline.analysis.allele_counts import count_alleles
+from fla_pipeline.analysis.fst_analysis import fst
+
+
+def test_the_example_has_what_it_is_meant_to_show() -> None:
+    project = example.example_project()
+    assert len(project.samples) == 42 and len(project.markers) == 6
+    waiting = {
+        (c.sample_id, c.marker): c.result.qc_flags[0]
+        for c in project.calls()
+        if review.needs_review(c.result)
+    }
+    failed = {(example.FAILED, m.marker) for m in project.markers}
+    assert set(waiting) == {
+        *failed,
+        (example.FAR_ALLELE, "Ex01"),
+        (example.SPLIT, "Ex04"),
+    }
+    assert "far from the usual" in waiting[example.FAR_ALLELE, "Ex01"]
+    assert "right beside it" in waiting[example.SPLIT, "Ex04"]
+    assert all(m.active_stutter for m in project.markers)
+    sizing = project.samples["North-01"].trace
+    assert sizing and sizing.sizing and not sizing.sizing.problem
+    # The populations differ, so that the results have something to show.
+    difference = fst(count_alleles(project.analysis_calls()))
+    assert difference is not None and difference > 0.05
+
+
+def test_it_opens_from_the_start_page_and_says_that_it_is_made_up() -> None:
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    button(app, "Try an example").click().run()
+    assert not app.exception
+    assert "made up" in app.warning[0].value
+    assert len(project_in(app).samples) == 42
+    assert "unsaved_changes" not in app.session_state
+    for page in ("samples", "markers", "results"):
+        app.switch_page(f"interface/pages/{page}.py").run()
+        assert not app.exception
+    results = results_of(project_in(app).samples[example.FAR_ALLELE])
+    assert review.call_status(results["Ex01"]) == review.CHECK
+
+
+def test_roles_are_only_shown_if_a_listed_sample_has_one() -> None:
+    project = example.example_project()
+
+    def columns(shown: str) -> list[str]:
+        app = open_page("samples", project=project)
+        control: Any = next(c for c in app.segmented_control if c.label == "Show")
+        control.set_value(shown).run()
+        return list(app.dataframe[0].value.columns)
+
+    assert "Role" in columns("All")
+    assert "Role" not in columns("To check")

@@ -5,11 +5,7 @@ from typing import Any
 import numpy as np
 
 from fla_pipeline import review
-from fla_pipeline.analysis.standouts import (
-    likely_repeat,
-    settings_problem,
-    usual_range,
-)
+from fla_pipeline.analysis.standouts import settings_problem, where_to_look
 from fla_pipeline.config import MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
 from fla_pipeline.models.call import Call, genotype_text, short_text
@@ -21,8 +17,6 @@ from interface.session import called_markers, sample_labels
 from interface.viewer.payload import reasons_of
 
 STEP = 0.1  # bp between points, about as fine as the instrument measures
-MARGIN = 4  # repeats shown on both sides of the usual alleles
-MARGIN_BP = 8  # at least this much
 STANDS_OUT = "Stands out"
 
 
@@ -38,7 +32,7 @@ def gallery_payload(
     for call in project.calls():
         every[call.marker].append(call)
     reasons = {
-        m.marker: _reasons(every[m.marker], m, threshold)
+        m.marker: [_why_it_stands_out(call, threshold) for call in every[m.marker]]
         for m in project.markers
         if m.marker in every
     }
@@ -91,7 +85,7 @@ def gallery_payload(
         "from": round(low, 2),
         "to": round(high, 2),
         "step": STEP,
-        "usual": _around(_usual(calls, marker), marker, low, high),
+        "usual": where_to_look(marker, project.usual_alleles(marker), low, high),
         "bins": (
             [{"name": n, "x": x} for n, x in ladder.bins_between(low, high).items()]
             if ladder
@@ -105,30 +99,8 @@ def gallery_payload(
     }
 
 
-def _usual(calls: list[Call], marker: MarkerConfig) -> tuple[int, int] | None:
-    if marker.lists_peaks:
-        return None
-    # Blanks and controls say nothing about what is usual.
-    genotypes = (call.alleles for call in calls if not call.role)
-    return usual_range(genotypes, marker.repeat_unit)
-
-
-def _reasons(calls: list[Call], marker: MarkerConfig, threshold: float) -> list[str]:
-    usual = _usual(calls, marker)
-    return [_why_it_stands_out(call, usual, threshold) for call in calls]
-
-
-def _why_it_stands_out(
-    call: Call, usual: tuple[int, int] | None, threshold: float
-) -> str:
+def _why_it_stands_out(call: Call, threshold: float) -> str:
     """Why to look at this call first, or nothing if it looks like the others."""
-    if call.result.review and not review.automatic_call_changed(call.result):
-        return ""
-    if usual:
-        far = [a for a in dict.fromkeys(call.alleles) if not usual[0] <= a <= usual[1]]
-        if far:
-            are = "is" if len(far) == 1 else "are"
-            return f"{' and '.join(map(str, far))} {are} far from all the others."
     if review.needs_review(call.result, threshold):
         return next(iter(reasons_of(call.result)), "To check")
     return ""
@@ -166,19 +138,6 @@ def _groups(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         *([{"title": STANDS_OUT, "odd": True, "samples": first}] if first else []),
         *({"title": t, "odd": False, "samples": group} for t, group in ordered),
     ]
-
-
-def _around(
-    usual: tuple[int, int] | None, marker: MarkerConfig, low: float, high: float
-) -> list[float] | None:
-    """Where to look, if the usual alleles only take up part of the range."""
-    if usual is None:
-        return None
-    margin = max(MARGIN * likely_repeat(marker.repeat_unit), MARGIN_BP)
-    start, end = max(low, usual[0] - margin), min(high, usual[1] + margin)
-    return (
-        [round(start, 2), round(end, 2)] if end - start < 0.7 * (high - low) else None
-    )
 
 
 def _signal(sample: Sample, marker: MarkerConfig, grid: np.ndarray) -> dict[str, Any]:

@@ -159,7 +159,7 @@ class Viewer extends Screen {
 
     // Another sample keeps the same place; another marker does not.
     const scope = call
-      ? `${call.marker} ${call.from} ${call.to}`
+      ? `${call.marker} ${this.home()}`
       : data.standard
         ? "standard"
         : "whole";
@@ -185,7 +185,25 @@ class Viewer extends Screen {
   home() {
     const { call } = this.data;
     if (this.data.standard) return this.standardHome();
-    return call && this.calling ? [call.from, call.to] : [...this.full];
+    if (!call || !this.calling) return [...this.full];
+    return call.look ?? [call.from, call.to];
+  }
+
+  /** Whether the usual alleles fill the view, but the marker goes on beside them. */
+  atUsual() {
+    const { call } = this.data;
+    return Boolean(
+      this.calling &&
+      call.look &&
+      this.view &&
+      this.view.every((edge, i) => Math.abs(edge - call.look[i]) < 0.1),
+    );
+  }
+
+  /** Fit the marker, or if it fits already, show all of its range. */
+  fit() {
+    const { call } = this.data;
+    this.setView(...(this.atUsual() ? [call.from, call.to] : this.home()));
   }
 
   shownDyes() {
@@ -210,8 +228,15 @@ class Viewer extends Screen {
     start = clamp(start, first, last - span);
     this.view = [start, start + span];
     memory.view = this.view;
+    this.nameFit();
     this.closePopups(false);
     this.draw();
+  }
+
+  nameFit() {
+    const { call, standard } = this.data;
+    const what = call ? "marker" : standard ? "standard" : "trace";
+    this.el.fit.textContent = this.atUsual() ? "Whole range" : `Fit ${what}`;
   }
 
   zoom(factor, center) {
@@ -231,10 +256,6 @@ class Viewer extends Screen {
   zoomOut() {
     this.zoom(1.7);
   }
-  fit() {
-    this.setView(...this.home());
-  }
-
   zoomToRange() {
     if (!this.range) return;
     const pad = (this.range[1] - this.range[0]) * 0.1;
@@ -268,22 +289,28 @@ class Viewer extends Screen {
       });
   }
 
+  /** Never closer than the minimum height, or noise would look like peaks. */
+  lowestTop() {
+    return Math.max(100, this.data.minHeight);
+  }
+
   /** Signal height at the top of the trace, before the gain. */
   scaleTop() {
     const { trace, call } = this.data;
     if (this.data.standard) return this.standardTop();
     // A spike that calling left out must not squash the real peaks.
     if (this.calling && prefs.auto && !prefs.otherDyes) {
-      const real = call.candidates.filter((c) => !c.isSpike);
-      if (real.length)
-        return Math.max(this.data.minHeight, ...real.map((c) => c.height));
+      const real = call.candidates.filter(
+        (c) => !c.isSpike && c.size >= this.view[0] && c.size <= this.view[1],
+      );
+      return Math.max(this.lowestTop(), ...real.map((c) => c.height));
     }
     const dyes = this.calling ? [call.dye] : this.shownDyes();
     let [from, to] = prefs.auto ? this.view : this.full;
     if (to > PRIMER_END * 1.2) from = Math.max(from, PRIMER_END);
     const start = firstAt(trace.x, from);
     const end = firstAt(trace.x, to);
-    let top = 100;
+    let top = this.lowestTop();
     for (const dye of dyes) {
       const y = trace.y[dye] || [];
       for (let i = start; i < end; i++) if (y[i] > top) top = y[i];
@@ -316,11 +343,7 @@ class Viewer extends Screen {
     const { standard } = this.data;
     el.marker.value = call ? call.marker : standard ? STANDARD_VIEW : "";
     el.size.hidden = Boolean(standard);
-    el.fit.textContent = call
-      ? "Fit marker"
-      : standard
-        ? "Fit standard"
-        : "Fit trace";
+    this.nameFit();
     el.canvas.setAttribute(
       "aria-label",
       call

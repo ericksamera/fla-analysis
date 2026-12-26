@@ -226,7 +226,7 @@ def samples_table(sample_ids: list[str], statuses: dict[str, str]) -> None:
         row = {"Sample": sample.name, "Population": sample.population}
         if project().pools:
             row["Pool"] = sample.pool
-        if any(roles.values()):
+        if any(roles[s] for s in sample_ids):
             row["Role"] = roles[sample_id]
         style = dict.fromkeys(row, "")
         if markers:

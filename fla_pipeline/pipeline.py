@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from fla_pipeline.analysis.standouts import doubt_far_alleles, usual_range
 from fla_pipeline.calling.callers import call_genotype
 from fla_pipeline.calling.doubts import reasons_to_check
 from fla_pipeline.calling.peak_list import call_peak_list
@@ -27,12 +28,12 @@ from fla_pipeline.models.peak import Peak, RemovedPeak
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.models.trace import Trace
 from fla_pipeline.pools import markers_in
-from fla_pipeline.repeats import check_known
+from fla_pipeline.repeats import check_known, role_text
 from fla_pipeline.review import carry_over_reviews
 
 # Raise this when the same trace can give a different genotype than before, so that
 # saved projects ask to be called again.
-CALLING_RULES = 6
+CALLING_RULES = 7
 
 MOST_ALIGNMENT_ROUNDS = 4  # bins and shifts depend on each other
 
@@ -266,11 +267,33 @@ def process_samples(
         traces, config, markers, [sample.pool for sample in samples]
     )
     check_known(samples, [genotypes for _, genotypes in called])
+    check_far_alleles(samples, [genotypes for _, genotypes in called], markers)
     for sample, (peaks, genotypes) in zip(samples, called):
         carry_over_reviews(sample.marker_results, genotypes)
         store_peaks(sample, peaks)
         sample.marker_results = genotypes
     return markers
+
+
+def check_far_alleles(
+    samples: list[Sample],
+    called: list[dict[str, GenotypeResult]],
+    markers: list[MarkerConfig],
+) -> None:
+    by_id = {sample.sample_id: sample for sample in samples}
+    # Blanks, controls and repeats say nothing about what is usual.
+    counted = [not role_text(sample_id, by_id) for sample_id in by_id]
+    for marker in markers:
+        name = marker.marker
+        usual = usual_range(
+            (
+                g[name].alleles
+                for g, counts in zip(called, counted)
+                if counts and name in g
+            ),
+            marker.repeat_unit,
+        )
+        doubt_far_alleles(marker, [g[name] for g in called if name in g], usual)
 
 
 def call_file(
