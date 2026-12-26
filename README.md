@@ -62,6 +62,7 @@ are in the marker table and the sample list, which the project keeps for the nex
 | Marker pools, and joining the files of a sample    | `fla_pipeline/pools.py`             |
 | The sample list and the table of all markers       | `sample_list.py`, `marker_table.py` |
 | Where bins are and what alleles are called         | `core/ladder.py`                    |
+| How much a marker usually stutters                 | `core/stutter.py`                   |
 | The order of the steps                             | `fla_pipeline/pipeline.py`          |
 | Manual review rules and history                    | `fla_pipeline/review.py`            |
 | Distances between samples and populations          | `analysis/distance.py`              |
@@ -75,6 +76,7 @@ are in the marker table and the sample list, which the project keeps for the nex
 | The gallery                                        | `gallery.py`, `gallery.js`          |
 | What the trace viewer and the gallery share        | `interface/viewer/shared.js`        |
 | Which alleles are far from the usual ones          | `analysis/standouts.py`             |
+| Suggesting a range and repeat length               | `analysis/suggest.py`               |
 | The size standard view                             | `interface/viewer/standard.js`      |
 | What the trace viewer is given, and can change     | `payload.py`, `actions.py`          |
 | Opening, saving and exporting files                | `interface/components/`             |

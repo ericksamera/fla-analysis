@@ -36,6 +36,22 @@ class Ladder(BaseModel):
         }
 
 
+class Side(BaseModel):
+    """Stutter on one side of an allele, as a share of its height."""
+
+    typical: float = Field(ge=0)
+    most: float = Field(ge=0)  # anything taller is unusual
+    alleles: int = Field(ge=0)  # how many it was learned from
+
+
+class Stutter(BaseModel):
+    """How much a marker stutters, learned from the samples."""
+
+    repeat_unit: int = Field(gt=0)
+    shorter: Side  # one repeat shorter than the allele
+    longer: Side
+
+
 SplitPeaks = Literal["check", "longer", "separate"]
 
 
@@ -50,6 +66,7 @@ class MarkerConfig(BaseModel):
     overrides: dict[str, Any] | None = None
     binning_enabled: bool = True
     ladder: Ladder | None = None  # learned when genotypes are called
+    stutter: Stutter | None = None  # learned too
     # "peaks" lists every peak that is present, for markers that show more alleles
     # than a genotype can hold: polyploids, or a repeat with copies all over the genome.
     read_as: Literal["genotype", "peaks"] = "genotype"
@@ -80,6 +97,14 @@ class MarkerConfig(BaseModel):
             if self.ladder.repeat_unit == self.repeat_unit:
                 return self.ladder
         return None
+
+    @property
+    def active_stutter(self) -> Stutter | None:
+        """What was learned, unless for another repeat, or a limit was set by hand."""
+        by_hand = "stutter_ratio_threshold" in (self.overrides or {})
+        if by_hand or not self.stutter or self.stutter.repeat_unit != self.repeat_unit:
+            return None
+        return self.stutter
 
     def merged_with_global(self, global_cfg: GlobalConfig) -> dict[str, Any]:
         return global_cfg.model_dump() | self._known_overrides()

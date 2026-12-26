@@ -1,8 +1,60 @@
+from collections.abc import Iterable
+from dataclasses import dataclass
+
 from fla_pipeline.calling.qc_score import QCScore
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak
+
+# A second allele is at least about this tall beside the other one. What the other
+# one's stutter adds comes on top of it.
+SECOND_ALLELE = 0.4
+
+
+@dataclass(frozen=True)
+class ExpectedStutter:
+    """Heights to expect at a peak's place from the taller peaks beside it."""
+
+    parent: Peak  # the tallest of them
+    typical: float
+    most: float
+
+    @property
+    def second_allele(self) -> float:
+        """From this height on, only a second allele explains the peak."""
+        return max(self.most, self.typical + SECOND_ALLELE * self.parent.intensity)
+
+    def explains(self, peak: Peak) -> bool:
+        """Whether the peak is nearer to stutter than to a second allele."""
+        return peak.intensity <= (self.most + self.second_allele) / 2
+
+    def is_unsure(self, peak: Peak) -> bool:
+        return self.most < peak.intensity < self.second_allele
+
+
+def expected_stutter(
+    peak: Peak, peaks: Iterable[Peak], marker: MarkerConfig, tolerance: float = 0.5
+) -> ExpectedStutter | None:
+    """What was learned about the marker, applied to one peak. None if it is no use."""
+    learned = marker.active_stutter
+    if learned is None:
+        return None
+    parents, typical, most = [], 0.0, 0.0
+    for other in peaks:
+        distance = other.position - peak.position
+        if (
+            other.intensity <= peak.intensity
+            or abs(abs(distance) - learned.repeat_unit) > tolerance
+        ):
+            continue
+        side = learned.shorter if distance > 0 else learned.longer
+        parents.append(other)
+        typical += side.typical * other.intensity
+        most += side.most * other.intensity
+    if not parents:
+        return None
+    return ExpectedStutter(max(parents, key=lambda p: p.intensity), typical, most)
 
 
 class GenotypeEvaluator:
@@ -75,6 +127,8 @@ class GenotypeEvaluator:
         )
 
     def stutter_likelihood(self, distance: float, ratio: float) -> tuple[float, str]:
+        if self.marker.active_stutter:
+            return 1.0, ""  # stutter was set aside before, by what is usual here
         if not self.marker.repeat_unit:
             return 0.5, "Repeat unit unknown; default 0.5 likelihood."
 
@@ -122,6 +176,10 @@ class GenotypeEvaluator:
         tolerance = self.config.stutter_tolerance
         intensity_threshold = self.config.stutter_ratio_threshold
         direction = self.marker.stutter_direction or "both"
+        if self.marker.active_stutter:
+            expected = expected_stutter(candidate, peaks, self.marker, tolerance)
+            explained = expected is not None and expected.explains(candidate)
+            return expected.parent if expected and explained else None
 
         for parent in peaks:
             if parent.intensity <= candidate.intensity:

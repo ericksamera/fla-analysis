@@ -21,6 +21,7 @@ from fla_pipeline.core.peak_binner import (
 )
 from fla_pipeline.core.peak_detector import DetectedPeaks, detect_peaks
 from fla_pipeline.core.sizing import settle, shift_onto_bins
+from fla_pipeline.core.stutter import learn_stutter, measure
 from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import Peak, RemovedPeak
 from fla_pipeline.models.sample import Sample
@@ -31,7 +32,7 @@ from fla_pipeline.review import carry_over_reviews
 
 # Raise this when the same trace can give a different genotype than before, so that
 # saved projects ask to be called again.
-CALLING_RULES = 5
+CALLING_RULES = 6
 
 MOST_ALIGNMENT_ROUNDS = 4  # bins and shifts depend on each other
 
@@ -89,9 +90,11 @@ def call_traces(
     pools = pools or [""] * len(traces)
     found = [find_peaks(trace, config) for trace in traces]
     markers, shifts = align(found, config, markers, pools)
+    for trace, shift in zip(traces, shifts):
+        trace.shift_sizes(shift)
+    markers = learn_stutters(traces, found, shifts, markers, pools)
     called = []
     for trace, measured, shift, pool in zip(traces, found, shifts, pools):
-        trace.shift_sizes(shift)
         peaks = measured.moved(shift)
         genotypes = call_markers(peaks, config, markers_in(markers, pool))
         if shift:
@@ -187,6 +190,33 @@ def learn_ladders(
         ]
         learned.append(
             marker.model_copy(update={"ladder": learn_ladder(sizes, marker)})
+        )
+    return learned
+
+
+def learn_stutters(
+    traces: list[Trace],
+    found: list[DetectedPeaks],
+    shifts: list[float],
+    markers: list[MarkerConfig],
+    pools: list[str],
+) -> list[MarkerConfig]:
+    """Copies of the markers, with how much each one usually stutters."""
+    peaks = [f.moved(shift).peaks for f, shift in zip(found, shifts)]
+    learned = []
+    for marker in markers:
+        shares = [
+            measure(
+                own_peaks(own, marker, markers_in(markers, pool)),
+                trace.smap,
+                trace.channels[marker.channel],
+                marker,
+            )
+            for trace, own, pool in zip(traces, peaks, pools)
+            if marker.pool in ("", pool) and marker.channel in trace.channels
+        ]
+        learned.append(
+            marker.model_copy(update={"stutter": learn_stutter(shares, marker)})
         )
     return learned
 

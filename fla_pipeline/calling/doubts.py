@@ -6,6 +6,7 @@ reason here: it sends the call to review and is shown beside the trace.
 
 from collections.abc import Iterable, Iterator
 
+from fla_pipeline.calling.evaluator import expected_stutter
 from fla_pipeline.config.global_config import GlobalConfig
 from fla_pipeline.config.marker_config import MarkerConfig
 from fla_pipeline.core.peak_binner import BinnedPeaks, reading_range
@@ -41,10 +42,35 @@ def reasons_to_check(
 
     if not called:
         return
+    yield from _unusual_stutter(called, binned, marker)
     if config.ploidy == 1:
         yield from _haploid(called[0], binned, marker, config)
     elif len(set(genotype.alleles)) == 1:
         yield from _homozygous(called[0], binned, marker, config)
+
+
+def _unusual_stutter(
+    called: list[Peak], binned: BinnedPeaks, marker: MarkerConfig
+) -> Iterator[str]:
+    """Peaks too tall for this marker's stutter, but low for a second allele."""
+    peaks = [*binned.kept, *binned.faint]
+    for peak in peaks:
+        # A third peak can't change a call that has two alleles.
+        if len(called) > 1 and peak not in called:
+            continue
+        expected = expected_stutter(peak, peaks, marker)
+        if expected is None or not expected.is_unsure(peak):
+            continue
+        parent = expected.parent
+        share = peak.intensity / parent.intensity
+        if share < FAINT_ALLELE:
+            continue
+        yield (
+            f"The {peak.position:.0f} bp peak is {share:.0%} as tall as the "
+            f"{parent.position:.0f} bp one. That is a lot for this marker's stutter, "
+            f"usually {expected.typical / parent.intensity:.0%}, but little for a "
+            "second allele."
+        )
 
 
 def _haploid(
@@ -53,9 +79,10 @@ def _haploid(
     for peak in binned.kept:
         ratio = peak.intensity / allele.intensity
         stutter = _is_stutter_position(peak, allele, marker, binned)
-        if peak is not allele and not (
-            stutter and ratio <= config.stutter_ratio_threshold
-        ):
+        limit = config.stutter_ratio_threshold
+        if expected := expected_stutter(peak, [allele], marker):
+            limit = expected.most / allele.intensity
+        if peak is not allele and not (stutter and ratio <= limit):
             yield (
                 f"This haploid sample has a second peak at {peak.position:.0f} bp "
                 f"({ratio:.0%} of the called one)."

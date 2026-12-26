@@ -99,9 +99,11 @@ class ProbabilisticCaller(BaseDiploidCaller):
                 candidates.append(peak)
                 continue
             ratio = peak.intensity / parent.intensity
-            stutter_confidence = min(
-                stutter_confidence, evaluator.stutter_call_confidence(ratio)
-            )
+            # What was learned says itself whether a peak is unusual; see doubts.py.
+            if not marker.active_stutter:
+                stutter_confidence = min(
+                    stutter_confidence, evaluator.stutter_call_confidence(ratio)
+                )
             stutter_flags.append(
                 f"Possible stutter: check the {peak.position:.0f} bp peak "
                 f"({ratio:.0%} of the {parent.position:.0f} bp peak)."

@@ -9,6 +9,11 @@ import streamlit as st
 from fla_pipeline.analysis.alleles import allele_summary, marker_peaks, split_samples
 from fla_pipeline.analysis.shared_peaks import presence_table, shared_peaks
 from fla_pipeline.analysis.standouts import settings_problem
+from fla_pipeline.analysis.suggest import (
+    FEWEST_SAMPLES,
+    Suggestion,
+    suggest_settings,
+)
 from fla_pipeline.calling.peak_list import SMALLEST_SHARE
 from fla_pipeline.config import Ladder, MarkerConfig
 from fla_pipeline.config.marker_config import SplitPeaks
@@ -118,8 +123,8 @@ def edit_marker(marker: MarkerConfig) -> None:
             f"Peaks below {project().config.min_peak_position} bp are hidden, so they "
             "are not read here either. You can change that in Calling settings."
         )
-    calls = [c for c in project().calls() if c.marker == marker.marker and not c.role]
-    if problem := settings_problem(marker, (c.alleles for c in calls)):
+    problem = problem_of(marker)
+    if problem:
         st.warning(problem)
     before = marker.model_dump()
     marker.channel = dye
@@ -131,6 +136,88 @@ def edit_marker(marker: MarkerConfig) -> None:
     if marker.model_dump() != before:
         changed()
         st.rerun()
+
+
+def problem_of(marker: MarkerConfig) -> str:
+    calls = [c for c in project().calls() if c.marker == marker.marker and not c.role]
+    return settings_problem(marker, (c.alleles for c in calls))
+
+
+def use_suggestion(uid: str, suggestion: Suggestion) -> None:
+    """Fill in the fields above, which then change the marker as if typed."""
+    st.session_state[f"bmin_{uid}"] = suggestion.low
+    st.session_state[f"bmax_{uid}"] = suggestion.high
+    if suggestion.repeat:
+        st.session_state[f"repeat_{uid}"] = suggestion.repeat
+
+
+def keep_range(marker: MarkerConfig) -> None:
+    """Don't suggest another range again, unless this one changes."""
+    kept = st.session_state.setdefault("range_kept", {})
+    kept[marker.marker_uid] = marker.bins
+
+
+def suggest_section(marker: MarkerConfig) -> None:
+    """A range and repeat that fit the peaks. Shown unasked if some alleles are outside."""
+    uid = marker.marker_uid
+    if not project().samples:
+        return
+    found = suggest_settings(project(), marker)
+    asked = st.session_state.get("suggest_for") == uid
+    kept = st.session_state.get("range_kept", {}).get(uid) == marker.bins
+    missed = found.outside if found and not found.fits(marker) and not kept else 0
+    if not (asked or missed or problem_of(marker)):
+        if st.button(
+            "Suggest from peaks",
+            icon=":material/auto_fix_high:",
+            help="Works out the range and repeat length from the peaks of all samples",
+        ):
+            st.session_state["suggest_for"] = uid
+            st.rerun()
+        return
+    with st.container(border=True, horizontal=True, vertical_alignment="center"):
+        if found is None:
+            st.markdown(
+                f"**Nothing to suggest** · At least {FEWEST_SAMPLES} samples need "
+                f"{marker.channel} peaks that belong to no other marker.",
+                width="stretch",
+            )
+        elif found.fits(marker):
+            st.markdown(
+                f"**These settings fit the peaks** · {found.samples} of {found.of} "
+                "samples have peaks here.",
+                width="stretch",
+            )
+        else:
+            repeat = f", repeat {found.repeat} bp" if found.repeat else ""
+            source = (
+                f"Stutter is {found.repeat} bp shorter than the alleles."
+                if found.repeat
+                else "The stutter is too faint to tell the repeat length."
+            )
+            low, high = marker.bins
+            outside = (
+                f"{found.outside} {'has' if found.outside == 1 else 'have'} one "
+                f"outside {low}\u2013{high}. "
+                if found.outside
+                else ""
+            )
+            st.markdown(
+                f"**Suggested: {found.low}–{found.high} bp{repeat}** · "
+                f"{found.samples} of {found.of} samples have peaks here. {outside}"
+                f"{source}",
+                width="stretch",
+            )
+            st.button(
+                "Use these",
+                type="primary",
+                on_click=use_suggestion,
+                args=(uid, found),
+            )
+            if missed and not asked:
+                st.button("Keep mine", on_click=keep_range, args=(marker,))
+        if asked:
+            st.button("Close", on_click=st.session_state.pop, args=("suggest_for",))
 
 
 def edit_pool(marker: MarkerConfig) -> None:
@@ -393,6 +480,12 @@ def bins_section(marker: MarkerConfig) -> None:
         )
         if ladder.fixed:
             edit_ladder(marker, ladder)
+    if stutter := marker.active_stutter:
+        st.caption(
+            f"Usual stutter: {stutter.shorter.typical:.0%} of the allele's height, one "
+            f"repeat shorter. Learned from {stutter.shorter.alleles} alleles. From "
+            f"{stutter.shorter.most:.0%}, a peak there counts as unusual."
+        )
     summary = allele_summary(peaks, marker)
     if not summary.empty:
         between_bins(summary)
@@ -543,6 +636,7 @@ def run() -> None:
         return
     pools_overview()
     edit_marker(marker)
+    suggest_section(marker)
     edit_reading(marker)
     if not marker.lists_peaks:
         edit_split_peaks(marker)
