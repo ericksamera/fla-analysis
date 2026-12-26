@@ -70,6 +70,7 @@ def show_in_viewer(
     sample_id: str, marker: str | None = None, standard: bool = False
 ) -> None:
     """Show a marker, or without one the size standard or the whole trace."""
+    st.session_state.pop("view_gallery", None)
     st.session_state["view_standard"] = standard
     st.session_state["view_sample"] = sample_id
     st.session_state["view_marker"] = marker
@@ -95,6 +96,27 @@ def viewed() -> tuple[str, str | None]:
     }:
         marker = None
     return sample_id, marker
+
+
+def show_gallery(marker: str | None = None) -> None:
+    """Show one marker in every sample."""
+    st.session_state["view_gallery"] = marker or ""
+
+
+def called_markers() -> list[str]:
+    called = {
+        name
+        for sample in project().samples.values()
+        for name in sample.marker_results or {}
+    }
+    return [m.marker for m in project().markers if m.marker in called]
+
+
+def viewed_gallery() -> str | None:
+    """The marker the gallery shows, or None if one sample is shown."""
+    marker = st.session_state.get("view_gallery")
+    names = called_markers() if marker is not None else []
+    return marker if marker in names else next(iter(names), None)
 
 
 def views_standard() -> bool:
@@ -129,6 +151,7 @@ def load_project(data: dict[str, Any]) -> None:
         "view_sample",
         "view_marker",
         "view_standard",
+        "view_gallery",
         "sizing_draft",
         "roles_dismissed",
     ):

@@ -19,6 +19,7 @@ from fla_pipeline.core.size_standard import (
 )
 from fla_pipeline.export.tables import markers_at
 from fla_pipeline.models.call import genotype_text, short_text
+from fla_pipeline.models.genotype import GenotypeResult
 from fla_pipeline.models.peak import SPIKE, TOO_NARROW
 from fla_pipeline.models.sample import Sample, sample_labels
 from fla_pipeline.models.trace import Trace
@@ -70,6 +71,7 @@ def viewer_payload(
         "others": _others(project, sample_id, marker, threshold) if marker else [],
         "toCheck": len(waiting),
         "canUndo": can_undo,
+        "hasGallery": bool(project.called_samples and project.markers),
     }
 
 
@@ -127,6 +129,7 @@ def standard_payload(
         "others": [],
         "toCheck": 0,
         "canUndo": False,
+        "hasGallery": bool(project.called_samples and project.markers),
         "standard": {
             "name": sizing.standard,
             "names": list(dict.fromkeys([*STANDARDS, sizing.standard])),
@@ -207,7 +210,7 @@ def _sample_list(
     return rows
 
 
-def _usable(trace: Trace) -> NDArray[np.bool_]:
+def usable_scans(trace: Trace) -> NDArray[np.bool_]:
     """Scans with a real size, in ascending order. Ends of a run often have none."""
     size = np.nan_to_num(trace.smap, nan=-1.0, posinf=-1.0, neginf=-1.0)
     before = np.maximum.accumulate(np.concatenate(([0.0], size[:-1])))
@@ -224,7 +227,7 @@ def _trace(trace: Trace | None) -> dict[str, Any] | None:
             "x": list(range(length)),
             "y": {dye: _whole(c) for dye, c in trace.channels.items() if len(c)},
         }
-    keep = _usable(trace)
+    keep = usable_scans(trace)
     return {
         "sized": True,
         "x": np.round(trace.smap[keep], 2).tolist(),
@@ -255,6 +258,15 @@ def _marker_row(
     }
 
 
+def reasons_of(result: GenotypeResult) -> list[str]:
+    """What is behind a call, the most important first."""
+    reasons = list(result.qc_flags)
+    if review.automatic_call_changed(result):
+        now = genotype_text(review.automatic_alleles(result))
+        reasons.insert(0, f"The automatic call has changed since the review, to {now}.")
+    return reasons
+
+
 def _call(
     project: Project, sample: Sample, marker: MarkerConfig, threshold: float
 ) -> dict[str, Any] | None:
@@ -264,10 +276,6 @@ def _call(
     config = GlobalConfig(**marker.merged_with_global(project.config))
     low, high = reading_range(marker, config)
     ladder = marker.active_ladder
-    reasons = list(result.qc_flags)
-    if review.automatic_call_changed(result):
-        now = genotype_text(review.automatic_alleles(result))
-        reasons.insert(0, f"The automatic call has changed since the review, to {now}.")
     unsure = unsure_peaks(result)
     too_many, total = project.too_many_peaks(marker)
     return {
@@ -293,7 +301,7 @@ def _call(
         "status": review.call_status(result, threshold),
         "toCheck": review.needs_review(result, threshold),
         "reviewed": bool(result.review),
-        "reasons": reasons,
+        "reasons": reasons_of(result),
         "automatic": genotype_text(review.automatic_alleles(result)),
         "confidence": round(review.automatic_confidence(result), 2),
         "history": result.review_history,
@@ -347,7 +355,7 @@ def _others(
             trace.smap
         ):
             continue
-        window = _usable(trace) & (trace.smap >= low) & (trace.smap <= high)
+        window = usable_scans(trace) & (trace.smap >= low) & (trace.smap <= high)
         others.append(
             {
                 "id": call.sample_id,

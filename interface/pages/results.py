@@ -33,6 +33,7 @@ from interface.components.closeness import (
 )
 from interface.components.files import export_dialog
 from interface.components.known_samples import left_out_text
+from interface.components.marker_check import markers_note
 from interface.session import project, sample_labels, worked_out
 
 SAMPLES, POPULATIONS = "Samples", "Populations"
@@ -358,7 +359,12 @@ def run() -> None:
     calls = project().calls_read_as("genotype")
     peak_lists = project().calls_read_as("peaks")
     if not calls and not peak_lists:
-        st.info("No genotypes yet. Select a range in a trace to make a marker first.")
+        if any(not m.in_results for m in project().markers):
+            markers_note()
+        else:
+            st.info(
+                "No genotypes yet. Select a range in a trace to make a marker first."
+            )
         return
     title, tools = st.columns([4, 3], vertical_alignment="center")
     title.subheader("Results")
@@ -366,6 +372,7 @@ def run() -> None:
         settings()
         if st.button("Export", icon=":material/download:"):
             export_dialog()
+    markers_note()
     if calls:
         genotype_results(calls)
     if peak_lists:

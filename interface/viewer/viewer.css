@@ -197,6 +197,39 @@
   filter: brightness(0.92);
 }
 
+/* Two buttons of which one is on. */
+.fl-seg {
+  display: inline-flex;
+}
+.fl-tv .fl-seg button {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--fl-line);
+  background: var(--st-background-color);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fl-tv .fl-seg button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.fl-tv .fl-seg button:last-child {
+  margin-left: -1px;
+  border-radius: 0 8px 8px 0;
+}
+.fl-tv .fl-seg button:hover {
+  background: var(--fl-hover);
+}
+.fl-tv .fl-seg button[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--st-primary-color);
+  background: color-mix(
+    in srgb,
+    var(--st-primary-color) 14%,
+    var(--st-background-color)
+  );
+  font-weight: 600;
+}
+
 .fl-trace {
   flex: 1 1 0 !important;
   min-height: 160px;

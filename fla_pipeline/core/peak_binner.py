@@ -25,7 +25,9 @@ class BinnedPeaks:
 def reading_range(marker: MarkerConfig, config: GlobalConfig) -> tuple[float, float]:
     """The marker's range plus the margin in which peaks are still read."""
     margin = config.bin_extend * (marker.repeat_unit or 1) + ON_BIN
-    return marker.bins[0] - margin, marker.bins[1] + margin
+    # Shorter peaks are never read, so there is nothing to see below that.
+    shortest = min(config.min_peak_position, marker.bins[0])
+    return max(marker.bins[0] - margin, shortest), marker.bins[1] + margin
 
 
 def bin_reach(marker: MarkerConfig) -> float:

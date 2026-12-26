@@ -1,0 +1,195 @@
+/* The gallery. What it shares with the trace viewer is in viewer.css. */
+.fl-problem {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--st-orange-text-color, #9a5200);
+  background: var(--st-orange-background-color, #fdecd0);
+}
+.fl-groups {
+  flex: 1 1 0 !important;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 4px 12px 2px;
+}
+.fl-groups section {
+  margin-bottom: 18px;
+}
+.fl-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+.fl-group-head h2 {
+  margin: 0;
+  padding: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+.fl-odd h2,
+.fl-odd .fl-why > span,
+.fl-odd .fl-tile-head > span {
+  color: var(--st-orange-text-color, #9a5200);
+}
+.fl-done {
+  color: var(--st-green-text-color, #17673a);
+  font-weight: 600;
+}
+.fl-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 7px;
+}
+.fl-large .fl-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.fl-odd .fl-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.fl-tv .fl-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--fl-line);
+  border-radius: 6px;
+  background: var(--fl-panel);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.fl-tv .fl-odd .fl-tile {
+  border-color: var(--st-orange-text-color, #9a5200);
+}
+.fl-tv .fl-tile:hover {
+  background: var(--fl-hover);
+}
+.fl-tv .fl-tile[aria-pressed="true"] {
+  border-color: var(--st-primary-color);
+  background: color-mix(
+    in srgb,
+    var(--st-primary-color) 16%,
+    var(--st-background-color)
+  );
+  box-shadow: inset 0 0 0 1px var(--st-primary-color);
+}
+.fl-tile-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 3px 7px 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.fl-tile-head strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-tile-head span {
+  flex: none;
+}
+.fl-tile canvas,
+.fl-none {
+  display: block;
+  width: 100%;
+  height: 46px;
+  box-sizing: border-box;
+}
+:is(.fl-large, .fl-odd) :is(.fl-tile canvas, .fl-none) {
+  height: 78px;
+}
+.fl-none,
+.fl-role {
+  padding: 2px 7px;
+  font-size: 12.5px;
+}
+.fl-why {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 7px 6px;
+  border-top: 1px solid var(--fl-line);
+  font-size: 13px;
+  line-height: 17px;
+}
+.fl-why strong {
+  display: block;
+}
+.fl-why > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.fl-compare {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 10px 12px 4px;
+  border: 1px solid var(--fl-line);
+  border-radius: 8px;
+  background: var(--fl-panel);
+}
+.fl-row-form {
+  display: flex;
+  gap: 6px;
+}
+.fl-row-form .fl-field {
+  width: 110px;
+}
+.fl-lanes {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  overflow: hidden auto;
+  border: 1px solid var(--fl-line);
+  border-radius: 6px 6px 0 0;
+  background: var(--st-background-color);
+}
+.fl-names {
+  flex: none;
+  width: 170px;
+}
+.fl-tv .fl-name {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 2px 10px;
+  border: 0;
+  background: none;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fl-tv .fl-name:hover {
+  text-decoration: underline;
+}
+.fl-names > span {
+  padding: 2px 10px;
+}
+.fl-lanes canvas {
+  display: block;
+  flex: 1;
+  width: 0;
+  min-width: 0;
+}
+.fl-over .fl-lanes canvas {
+  position: sticky;
+  top: 0;
+}
+.fl-axis {
+  flex: none;
+  width: calc(100% - 172px);
+  height: 22px;
+  margin-left: 171px;
+}

@@ -2,12 +2,10 @@
 //
 // Python sends what to draw (payload.py). Zoom, peak height, dyes and chosen peaks
 // stay in the browser, so they are instant. Anything that changes the project is
-// sent back with `send`, as one of the actions in actions.py.
+// sent back with `send`, as one of the actions in actions.py. The helpers and `Screen`
+// are in shared.js, which component.py puts before this file.
 
 const PREFS_KEY = "flare.viewer";
-// Matches the padding that streamlit_app.py leaves under the last element.
-const FILL_GAP = 12;
-const MIN_HEIGHT = 560;
 const AXIS = 26; // px under the trace
 const HEADROOM = 40; // px above the tallest peak, for its label
 const LANE = 18; // px per row of marker bars
@@ -57,6 +55,10 @@ const KEYS = [
 
 const TEMPLATE = `
   <div class="fl-toolbar">
+    <span class="fl-seg" role="group" aria-label="View">
+      <button type="button" aria-pressed="true">One sample</button>
+      <button type="button" data-do="openGallery" aria-pressed="false" title="See one marker in every sample">Gallery</button>
+    </span>
     <div class="fl-who">
       <div class="fl-sample">
         <input type="text" role="combobox" aria-label="Sample" aria-expanded="false" aria-controls="fl-samples" aria-autocomplete="list" autocomplete="off" spellcheck="false" title="Choose a sample, or type to search">
@@ -102,54 +104,6 @@ const TEMPLATE = `
   <form class="fl-form" role="dialog" aria-label="Genotype this range" hidden></form>
 `;
 
-// ---- small helpers ------------------------------------------------------------
-
-/** An element with text set as text, never as HTML: names come from file names. */
-function make(tag, attributes = {}, ...children) {
-  const element = document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) {
-    if (name === "onclick") element.addEventListener("click", value);
-    else if (value === true) element.setAttribute(name, "");
-    else if (value !== false && value != null)
-      element.setAttribute(name, value);
-  }
-  element.append(...children.filter((child) => child != null));
-  return element;
-}
-
-const whole = (n) => Math.round(n).toLocaleString("en-US");
-const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
-const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const lighten = (hex) =>
-  `rgb(${rgb(hex)
-    .map((n) => Math.round(n + (255 - n) * 0.35))
-    .join(" ")})`;
-
-/** Whether a hex color is dark. Other formats count as light. */
-const isDark = (color) =>
-  /^#[0-9a-f]{6}/i.test(color) && Math.max(...rgb(color)) < 110;
-
-/** Index of the first value that is at least `target` in an ascending list. */
-function firstAt(list, target) {
-  let low = 0;
-  let high = list.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (list[middle] < target) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
-
-/** Round steps for an axis, so that labels are 1, 2 or 5 times a power of ten. */
-function niceStep(span, most) {
-  const rough = span / most;
-  const power = 10 ** Math.floor(Math.log10(rough));
-  return power * ([1, 2, 5].find((n) => n * power >= rough) ?? 10);
-}
-
 /** The usual gap between neighboring peaks of a sample: stutter is one repeat. */
 export function suggestRepeat(pool, dye, low, high) {
   const votes = new Map();
@@ -168,13 +122,12 @@ export function suggestRepeat(pool, dye, low, high) {
 
 // ---- the viewer -----------------------------------------------------------------
 
-class Viewer {
+class Viewer extends Screen {
   constructor(parent) {
-    this.root = make("div", { class: "fl-tv" });
-    this.root.innerHTML = TEMPLATE;
-    parent.appendChild(this.root);
+    super(parent, TEMPLATE);
     const $ = (selector) => this.root.querySelector(selector);
     this.el = {
+      views: $(".fl-seg"),
       sample: $(".fl-sample input"),
       options: $(".fl-options"),
       place: $(".fl-place"),
@@ -199,15 +152,11 @@ class Viewer {
       menu: $(".fl-menu"),
       form: $(".fl-form"),
     };
-    this.data = null;
     this.gain = 1;
     this.view = null;
     this.range = null;
     this.drag = null;
     this.picks = [];
-    this.pending = false;
-    this.frame = 0;
-    this.stops = [];
     this.bind();
   }
 
@@ -216,10 +165,8 @@ class Viewer {
   update(data, trigger) {
     const before = this.data;
     this.data = data;
-    this.trigger = trigger;
-    this.pending = false;
+    this.receive(trigger);
     const { call, trace, sample } = data;
-    this.dark = isDark(this.ink("--st-background-color", "#ffffff"));
     this.calling = Boolean(call && trace);
     this.root.classList.toggle("fl-calling", this.calling);
     const x = trace ? trace.x : [];
@@ -250,32 +197,10 @@ class Viewer {
     this.draw();
   }
 
-  /** Send an action to Python, once: the next payload allows another. */
-  send(type, values = {}) {
-    if (this.pending || !this.trigger) return;
-    this.pending = true;
-    window.clearTimeout(this.release);
-    this.release = window.setTimeout(() => (this.pending = false), 4000);
-    this.trigger("action", { type, ...values });
-  }
-
   home() {
     const { call } = this.data;
     if (this.data.standard) return this.standardHome();
     return call && this.calling ? [call.from, call.to] : [...this.full];
-  }
-
-  dye(name) {
-    const found = this.data.dyes.find((d) => d.name === name);
-    if (!found || !found.color) return this.ink();
-    // The dye colors are chosen for white, so lighten them on a dark background.
-    return this.dark ? lighten(found.color) : found.color;
-  }
-
-  ink(variable = "--st-text-color", fallback = "#31333f") {
-    return (
-      getComputedStyle(this.root).getPropertyValue(variable).trim() || fallback
-    );
   }
 
   shownDyes() {
@@ -385,60 +310,10 @@ class Viewer {
 
   // ---- drawing --------------------------------------------------------------
 
-  draw() {
-    if (this.frame) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = 0;
-      if (!this.data || !this.root.isConnected) return;
-      this.drawMain();
-      this.drawOverview();
-      this.drawOthers();
-    });
-  }
-
-  /** Match a canvas to its size on screen. Returns its context, in CSS pixels. */
-  prepare(canvas) {
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-    const ctx = canvas.getContext("2d");
-    ctx.scale(ratio, ratio);
-    return { ctx, width, height };
-  }
-
-  /** One trace. Where scans are closer than pixels, draws each pixel's extremes. */
-  drawLine(ctx, x, y, toX, toY, from, to, width) {
-    const start = Math.max(0, firstAt(x, from) - 1);
-    const end = Math.min(x.length, y.length, firstAt(x, to) + 1);
-    ctx.beginPath();
-    if (end - start < width * 2) {
-      for (let i = start; i < end; i++) ctx.lineTo(toX(x[i]), toY(y[i]));
-    } else {
-      let column = null;
-      let low = 0;
-      let high = 0;
-      for (let i = start; i < end; i++) {
-        const px = Math.round(toX(x[i]));
-        if (px !== column) {
-          if (column !== null) {
-            ctx.lineTo(column, toY(low));
-            ctx.lineTo(column, toY(high));
-          }
-          column = px;
-          low = high = y[i];
-        } else {
-          low = Math.min(low, y[i]);
-          high = Math.max(high, y[i]);
-        }
-      }
-      if (column !== null) {
-        ctx.lineTo(column, toY(low));
-        ctx.lineTo(column, toY(high));
-      }
-    }
-    ctx.stroke();
+  paintAll() {
+    this.drawMain();
+    this.drawOverview();
+    this.drawOthers();
   }
 
   drawMain() {
@@ -761,6 +636,7 @@ class Viewer {
     const { sample, markers, call, trace } = this.data;
     const { el } = this;
     this.closeSamples();
+    el.views.hidden = !this.data.hasGallery;
     el.place.textContent = sample.place;
     el.marker.hidden = !trace;
     el.marker.replaceChildren(
@@ -830,14 +706,6 @@ class Viewer {
     this.el.auto.setAttribute("aria-pressed", String(prefs.auto));
     this.el.gain.value = Math.log2(this.gain);
     this.el.gainOut.textContent = `${this.gain.toFixed(this.gain < 10 ? 1 : 0)}×`;
-  }
-
-  button(label, onclick, extra = {}) {
-    return make(
-      "button",
-      { type: "button", class: "fl-btn", onclick, ...extra },
-      label,
-    );
   }
 
   /** How many alleles can be chosen. */
@@ -997,6 +865,10 @@ class Viewer {
         { class: "fl-btn fl-main" },
       ),
     );
+  }
+
+  openGallery() {
+    this.send("gallery", { marker: this.data.call?.marker ?? null });
   }
 
   openStandard() {
@@ -1653,14 +1525,7 @@ class Viewer {
   /** Fill the window from the viewer's top down, so the page itself doesn't scroll. */
   fitWindow() {
     if (!this.root.isConnected) return;
-    const scroller = this.root.closest('[data-testid="stMain"]');
-    const top =
-      this.root.getBoundingClientRect().top +
-      (scroller ? scroller.scrollTop : window.scrollY);
-    const height = Math.max(
-      MIN_HEIGHT,
-      Math.floor(window.innerHeight - top - FILL_GAP),
-    );
+    const height = this.roomBelow();
     this.root.style.height = `${height}px`;
     this.root.classList.toggle("fl-closed", !prefs.open);
     const wanted = prefs.bottom ?? height * 0.3;
@@ -1839,11 +1704,6 @@ class Viewer {
 
   // ---- events -------------------------------------------------------------------------
 
-  listen(target, type, run, options) {
-    target.addEventListener(type, run, options);
-    this.stops.push(() => target.removeEventListener(type, run, options));
-  }
-
   bind() {
     const { el } = this;
     el.keys
@@ -1895,18 +1755,7 @@ class Viewer {
       event.preventDefault();
       this.copyPeaks(this.selected().peaks);
     });
-    this.listen(window, "resize", () => {
-      this.fitWindow();
-      this.draw();
-    });
-    this.observer = new ResizeObserver(() => {
-      this.fitWindow();
-      this.draw();
-    });
-    this.observer.observe(this.root);
-    // Anything above the viewer changing height moves its top.
-    const block = this.root.closest('[data-testid="stMainBlockContainer"]');
-    if (block) this.observer.observe(block);
+    this.watchSize();
   }
 
   bindTrace() {
@@ -2130,27 +1979,9 @@ class Viewer {
   }
 
   destroy() {
-    this.stops.forEach((stop) => stop());
-    this.observer.disconnect();
-    cancelAnimationFrame(this.frame);
-    window.clearTimeout(this.release);
     window.clearTimeout(this.quiet);
-    this.root.remove();
+    super.destroy();
   }
 }
 
-const viewers = new Map();
-
-export default function (component) {
-  const { data, parentElement, setTriggerValue } = component;
-  let viewer = viewers.get(parentElement);
-  if (!viewer) {
-    viewer = new Viewer(parentElement);
-    viewers.set(parentElement, viewer);
-  }
-  viewer.update(data, setTriggerValue);
-  return () => {
-    viewer.destroy();
-    viewers.delete(parentElement);
-  };
-}
+export default mount(Viewer);

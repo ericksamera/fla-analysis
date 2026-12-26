@@ -8,12 +8,14 @@ import streamlit as st
 
 from fla_pipeline.analysis.alleles import allele_summary, marker_peaks, split_samples
 from fla_pipeline.analysis.shared_peaks import presence_table, shared_peaks
+from fla_pipeline.analysis.standouts import settings_problem
 from fla_pipeline.calling.peak_list import SMALLEST_SHARE
 from fla_pipeline.config import Ladder, MarkerConfig
 from fla_pipeline.config.marker_config import SplitPeaks
 from fla_pipeline.marker_table import overlapping
 from interface.colors import MARKER_DYES
 from interface.components.files import add_files_dialog
+from interface.components.marker_check import marker_check_section
 from interface.components.tables import marker_table_dialog
 from interface.plotting.bin_plot import make_bin_figure
 from interface.session import (
@@ -116,6 +118,9 @@ def edit_marker(marker: MarkerConfig) -> None:
             f"Peaks below {project().config.min_peak_position} bp are hidden, so they "
             "are not read here either. You can change that in Calling settings."
         )
+    calls = [c for c in project().calls() if c.marker == marker.marker and not c.role]
+    if problem := settings_problem(marker, (c.alleles for c in calls)):
+        st.warning(problem)
     before = marker.model_dump()
     marker.channel = dye
     marker.repeat_unit = repeat
@@ -481,8 +486,29 @@ def calling_settings() -> None:
             st.rerun()
 
 
+SET_UP, CHECK = "Set up", "Check markers"
+
+
+def chosen_view() -> str:
+    if st.session_state.pop("open_marker_check", False):
+        st.session_state["markers_view"] = CHECK
+    chosen = st.segmented_control(
+        "View",
+        [SET_UP, CHECK],
+        default=None if "markers_view" in st.session_state else SET_UP,
+        required=True,
+        key="markers_view",
+        label_visibility="collapsed",
+        persist_state="session",
+    )
+    return chosen or SET_UP
+
+
 def run() -> None:
     markers = project().markers
+    if markers and project().called_samples and chosen_view() == CHECK:
+        marker_check_section()
+        return
     marker = None
     with st.container(horizontal=True, vertical_alignment="center"):
         if markers:

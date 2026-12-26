@@ -16,7 +16,7 @@ st.set_page_config(page_title="FLAre", page_icon="🔥", layout="wide")
 OLDEST_STREAMLIT = (1, 68)  # as in pyproject.toml
 
 # The trace viewer fills the window down to 12 px above its bottom (FILL_GAP in
-# viewer.js), so Streamlit's padding is trimmed to match. The left side puts the
+# shared.js), so Streamlit's padding is trimmed to match. The left side puts the
 # rail's icons under the logo. These are Streamlit's own test ids, not a public
 # API: check this still applies after a Streamlit upgrade.
 LAYOUT = """

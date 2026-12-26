@@ -1,8 +1,8 @@
-"""Streamlit mount for the trace viewer (st.components.v2).
+"""Streamlit mounts for the trace viewer and the gallery (st.components.v2).
 
-The frontend is `viewer.js`, `standard.js` and `viewer.css`, passed inline as one module,
-so there is no build step. Zooming, scaling and choosing peaks happen in the browser. Anything that
-changes the project comes back as one `action`; see `actions.py`.
+Each is a few files passed inline as one module, so there is no build step. Zooming,
+scaling, and choosing peaks or samples happen in the browser. Anything that changes the
+project comes back as one `action`; see `actions.py`.
 """
 
 from pathlib import Path
@@ -12,31 +12,48 @@ import streamlit as st
 
 from interface.viewer.actions import handle
 
-KEY = "trace_viewer"
 _HERE = Path(__file__).parent
+
+
+def _joined(*names: str) -> str:
+    return "\n".join((_HERE / name).read_text(encoding="utf-8") for name in names)
+
 
 _viewer = st.components.v2.component(
     "flare_trace_viewer",
-    css=(_HERE / "viewer.css").read_text(encoding="utf-8"),
-    js="\n".join(
-        (_HERE / name).read_text(encoding="utf-8")
-        for name in ("viewer.js", "standard.js")
-    ),
+    css=_joined("viewer.css"),
+    js=_joined("shared.js", "viewer.js", "standard.js"),
+    isolate_styles=False,
+)
+_gallery = st.components.v2.component(
+    "flare_gallery",
+    css=_joined("viewer.css", "gallery.css"),
+    js=_joined("shared.js", "gallery.js"),
     isolate_styles=False,
 )
 
 
-def _on_action() -> None:
-    action = st.session_state[KEY].get("action")
+def _on_action(key: str) -> None:
+    action = st.session_state[key].get("action")
     if action:
         handle(action)
 
 
 def trace_viewer(payload: dict[str, Any]) -> None:
     _viewer(
-        key=KEY,
+        key="trace_viewer",
         data=payload,
         width="stretch",
         height="content",
-        on_action_change=_on_action,
+        on_action_change=lambda: _on_action("trace_viewer"),
+    )
+
+
+def gallery(payload: dict[str, Any]) -> None:
+    _gallery(
+        key="gallery",
+        data=payload,
+        width="stretch",
+        height="content",
+        on_action_change=lambda: _on_action("gallery"),
     )

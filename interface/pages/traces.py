@@ -5,9 +5,16 @@ import streamlit as st
 from fla_pipeline.config.version import __VERSION__
 from interface.components.autosave import unsaved_work
 from interface.components.files import add_files, empty_pickers, file_pickers
-from interface.session import project, review_threshold, viewed, views_standard
+from interface.session import (
+    project,
+    review_threshold,
+    viewed,
+    viewed_gallery,
+    views_standard,
+)
 from interface.viewer.actions import queue, sizing_draft
-from interface.viewer.component import trace_viewer
+from interface.viewer.component import gallery, trace_viewer
+from interface.viewer.gallery import gallery_payload
 from interface.viewer.payload import standard_payload, viewer_payload
 
 STEPS = (
@@ -75,6 +82,14 @@ def run() -> None:
         splash()
         return
     sample_id, marker = viewed()
+    can_undo = bool(st.session_state.get("review_undo"))
+    if in_gallery := viewed_gallery():
+        gallery(
+            gallery_payload(
+                project(), in_gallery, sample_id, review_threshold(), can_undo
+            )
+        )
+        return
     if views_standard():
         trace_viewer(standard_payload(project(), sample_id, sizing_draft(sample_id)))
         return
@@ -85,7 +100,7 @@ def run() -> None:
             marker,
             queue(),
             review_threshold(),
-            can_undo=bool(st.session_state.get("review_undo")),
+            can_undo,
         )
     )
 

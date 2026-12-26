@@ -57,6 +57,7 @@ class MarkerConfig(BaseModel):
     # apart. "check" asks a person each time, "longer" reads both as the longer one, and
     # "separate" as two alleles.
     split_peaks: SplitPeaks = "check"
+    in_results: bool = True  # still called and shown if not
     pool: str = ""  # only looked for in files of this pool; empty for all files
     most_alleles: int | None = Field(default=None, gt=0)  # only for a peak list
     # Identifies the marker within a running session. Excluded from exports so

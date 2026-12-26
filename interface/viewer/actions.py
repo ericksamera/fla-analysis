@@ -23,8 +23,10 @@ from interface.session import (
     recall,
     review_threshold,
     set_notices,
+    show_gallery,
     show_in_viewer,
     viewed,
+    viewed_gallery,
     views_standard,
 )
 from interface.viewer.payload import peaks_of_standard, sizing_of
@@ -69,6 +71,10 @@ def _go(action: Mapping[str, Any]) -> None:
         )
 
 
+def _gallery(action: Mapping[str, Any]) -> None:
+    show_gallery(action.get("marker"))
+
+
 def _step(action: Mapping[str, Any]) -> None:
     """Another sample, keeping the marker so that samples can be compared."""
     sample_id, marker = viewed()
@@ -97,11 +103,7 @@ def _review(action: Mapping[str, Any]) -> None:
     result = _result(item)
     if result is None:
         return
-    alleles = [int(allele) for allele in action["alleles"]]
-    ploidy = project().config.ploidy
-    marker = next(m for m in project().markers if m.marker == action["marker"])
-    if not marker.lists_peaks and len(alleles) not in (0, ploidy):
-        raise ValueError(f"choose {ploidy} allele{'s' if ploidy > 1 else ''}.")
+    alleles = _checked_alleles(action)
 
     waiting = queue()
     previous = review.snapshot(result)
@@ -111,11 +113,43 @@ def _review(action: Mapping[str, Any]) -> None:
         reviewer=st.session_state.get("reviewer", ""),
         note=str(action.get("note") or ""),
     )
-    _remember(item, previous)
+    _remember([(item, previous)])
     # Move on through the queue, but stay on a call that was opened from a table.
     following = next_to_check(waiting, item)
     if item in waiting and following:
         show_in_viewer(*following)
+
+
+def _checked_alleles(action: Mapping[str, Any]) -> list[int]:
+    alleles = [int(allele) for allele in action["alleles"]]
+    ploidy = project().config.ploidy
+    marker = next(m for m in project().markers if m.marker == action["marker"])
+    if not marker.lists_peaks and len(alleles) not in (0, ploidy):
+        raise ValueError(f"choose {ploidy} allele{'s' if ploidy > 1 else ''}.")
+    return alleles
+
+
+def _decide(action: Mapping[str, Any]) -> None:
+    """Review several samples at once, as one step to undo.
+
+    With `alleles`, all get that genotype. Without, each keeps the one it has.
+    """
+    alleles = _checked_alleles(action) if "alleles" in action else None
+    step = []
+    for sample_id in dict.fromkeys(action["samples"]):
+        item = (sample_id, action["marker"])
+        result = _result(item)
+        if result is None:
+            continue
+        previous = review.snapshot(result)
+        review.record_review(
+            result,
+            list(result.alleles) if alleles is None else alleles,
+            reviewer=st.session_state.get("reviewer", ""),
+        )
+        step.append((item, previous))
+    if step:
+        _remember(step)
 
 
 def _reset(action: Mapping[str, Any]) -> None:
@@ -124,12 +158,13 @@ def _reset(action: Mapping[str, Any]) -> None:
     if result is not None:
         previous = review.snapshot(result)
         review.reset_review(result, st.session_state.get("reviewer", ""))
-        _remember(item, previous)
+        _remember([(item, previous)])
 
 
-def _remember(item: Item, previous: dict[str, Any]) -> None:
+def _remember(step: list[tuple[Item, dict[str, Any]]]) -> None:
+    """Keep how the calls were before, to undo them together."""
     undo = st.session_state.get("review_undo", [])
-    st.session_state["review_undo"] = [*undo, (item, previous)]
+    st.session_state["review_undo"] = [*undo, step]
     note_change()
 
 
@@ -137,13 +172,18 @@ def _undo(action: Mapping[str, Any]) -> None:
     undo = st.session_state.get("review_undo", [])
     if not undo:
         return
-    item, previous = undo[-1]
+    step = undo[-1]
     st.session_state["review_undo"] = undo[:-1]
-    result = _result(item)
-    if result is not None:
-        review.undo_review(result, previous, st.session_state.get("reviewer", ""))
-        note_change()
-        show_in_viewer(*item)
+    for item, previous in step:
+        result = _result(item)
+        if result is not None:
+            review.undo_review(result, previous, st.session_state.get("reviewer", ""))
+    note_change()
+    first, marker = step[0][0]
+    if viewed_gallery():
+        show_gallery(marker)
+    elif first in project().samples:
+        show_in_viewer(first, marker)
 
 
 # --- Changing what is called ---
@@ -289,7 +329,9 @@ _ACTIONS = {
     "go": _go,
     "step": _step,
     "next": _next,
+    "gallery": _gallery,
     "review": _review,
+    "decide": _decide,
     "reset": _reset,
     "undo": _undo,
     "minimum": _minimum,

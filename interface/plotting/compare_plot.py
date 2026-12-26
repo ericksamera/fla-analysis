@@ -41,6 +41,9 @@ def plot_compared(
             row=row,
             col=1,
         )
+        # Never closer than the minimum height, or noise would look like peaks.
+        top = max(float(signal[:length][shown].max(initial=0)), config.min_peak_height)
+        fig.update_yaxes(range=[-0.03 * top, 1.08 * top], row=row, col=1)
     # Titles start at the left edge, like the ones around the figure.
     fig.update_annotations(x=0, xanchor="left", font_size=14)
     if marker.active_ladder:
@@ -48,6 +51,6 @@ def plot_compared(
             fig.add_vline(size, line=dict(color="#e6e7ec", width=1), layer="below")
     fig.update_xaxes(showgrid=False, range=[low, high])
     fig.update_xaxes(title="Size (bp)", row=len(samples), col=1)
-    fig.update_yaxes(rangemode="tozero", showgrid=False)
+    fig.update_yaxes(showgrid=False)
     fig.update_layout(height=190 * len(samples), margin=dict(t=30, b=40, l=10, r=10))
     return fig

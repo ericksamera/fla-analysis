@@ -29,9 +29,9 @@ class CallSettings(BaseModel):
     rules: int = 0  # 0 in projects saved before this was recorded
 
     def match(self, config: GlobalConfig, markers: list[MarkerConfig]) -> bool:
-        # Renaming a marker does not change its calls.
+        # Neither its name nor its place in results changes how a marker is called.
         def content(marker: MarkerConfig) -> dict[str, Any]:
-            return marker.model_dump(exclude={"marker"})
+            return marker.model_dump(exclude={"marker", "in_results"})
 
         return (
             self.rules == CALLING_RULES
@@ -120,16 +120,22 @@ class Project:
         ]
 
     def calls_read_as(self, read_as: str) -> list[Call]:
-        """Calls of markers read as "genotype", or as "peaks", for use in results.
+        """Calls of markers read as "genotype", or as "peaks", for use in results."""
+        names = {
+            m.marker for m in self.markers if m.read_as == read_as and m.in_results
+        }
+        return [call for call in self.sample_calls() if call.marker in names]
+
+    def sample_calls(self) -> list[Call]:
+        """One call of every marker for each sample.
 
         Repeats, controls and blanks are left out: they would count twice, or belong to
         no population. Files of one sample from different pools become one sample.
         """
-        names = {m.marker for m in self.markers if m.read_as == read_as}
         joined = self.joined()
         found: dict[tuple[str, str], Call] = {}
         for call in self.calls():
-            if call.marker not in names or call.role:
+            if call.role:
                 continue
             sample_id = joined.first[call.sample_id]
             key = (sample_id, call.marker)
