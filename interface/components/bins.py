@@ -14,6 +14,7 @@ from interface.session import (
     review_threshold,
 )
 
+SEVERAL = 3  # samples
 LEARNED, BY_HAND, NONE = "Learned from peaks", "Set by hand", "None"
 
 
@@ -95,17 +96,18 @@ def bins_section(marker: MarkerConfig) -> None:
     summary = allele_summary(peaks, marker)
     if not summary.empty:
         between_bins(summary)
-        st.dataframe(summary, hide_index=True)
+        st.markdown("**Alleles**")
+        # Last, and without a name: most markers have nothing to say here.
+        summary[" "] = ["" if on else "Between bins" for on in summary.pop("On a bin")]
+        st.dataframe(summary, hide_index=True, width=760)
 
 
 def between_bins(summary: pd.DataFrame) -> None:
+    """Warn if this is common. A single allele is only named in the table."""
     between = summary[~summary["On a bin"]]
-    if len(between):
+    if between["Samples"].sum() >= SEVERAL:
         names = ", ".join(
             f"{allele} ({count} sample{'s' if count > 1 else ''})"
             for allele, count in zip(between["Allele"], between["Samples"])
         )
-        st.warning(
-            f"Between the bins: {names}. If these are common, check the repeat length "
-            "or the bins."
-        )
+        st.warning(f"Between the bins: {names}. Check the repeat length or the bins.")

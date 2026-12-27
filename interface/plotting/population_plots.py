@@ -12,6 +12,8 @@ COLORS = ["#2f62d9", "#c96a06", "#23805a", "#a23b9c", "#6b7280", "#c0392b"]
 ON_DARK = ["#7ea2ff", "#f2ae49", "#5bcb93", "#e58be0", "#b3b7c4", "#ff8f88"]
 # So groups never depend on color alone. Five and six repeat together only after 30.
 SYMBOLS = ["circle", "diamond", "square", "triangle-up", "x"]
+# The same as text, for the headings of tables.
+SYMBOL_TEXT = dict(zip(SYMBOLS, "●◆■▲✕"))
 LINE = "#858994"
 LEGEND = dict(orientation="h", y=1.0, yanchor="bottom", x=0, title=None)
 # Height of a sample in a tree, in px. Below the lowest, names would overlap.
@@ -29,6 +31,13 @@ def marker_styles(groups: Iterable[str], dark: bool = False) -> dict[str, dict]:
         )
         for i, group in enumerate(sorted(set(groups)))
     }
+
+
+def with_symbol(name: str, populations: list[str]) -> str:
+    """A population as a table's heading, with its symbol on the map if there is one."""
+    if len(populations) < 2:
+        return name
+    return f"{SYMBOL_TEXT[marker_styles(populations)[name]['symbol']]} {name}"
 
 
 def plot_pcoa(

@@ -62,3 +62,20 @@ def test_roles_are_only_shown_if_a_listed_sample_has_one() -> None:
 
     assert "Role" in columns("All")
     assert "Role" not in columns("To check")
+
+
+def test_one_odd_allele_is_named_but_common_ones_are_a_warning() -> None:
+    app = open_page("markers", project=example.example_project())
+    table = next(d.value for d in app.dataframe if "Allele" in d.value)
+    assert dict(zip(table["Allele"], table[" "]))[187] == "Between bins"
+    assert not app.warning
+
+    project = example.example_project()
+    ladder = project.markers[0].ladder
+    assert ladder
+    project.markers[0].ladder = ladder.model_copy(
+        update={"position": ladder.position + 0.8, "fixed": True}
+    )
+    project.call_all()
+    app = open_page("markers", project=project)
+    assert any("Between the bins" in w.value for w in app.warning)

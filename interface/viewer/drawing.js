@@ -142,7 +142,7 @@ Object.assign(Viewer.prototype, {
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
     if (this.calling) this.paintCandidates(ctx, toX, toY, back, font);
-    else this.paintLabels(ctx, toX, toY, font);
+    else this.paintLabels(ctx, toX, toY, back, font);
     ctx.restore();
     this.paintAxis(ctx, width, base, toX, font);
   },
@@ -196,18 +196,23 @@ Object.assign(Viewer.prototype, {
       const free = found.every(
         (other) =>
           Math.abs(x - other.x) > half + other.half ||
-          Math.abs(y - other.y) > 14,
+          Math.abs(y - other.y) > 16,
       );
       if (free) found.push({ label, x, y, half, dye: peak.dye });
     }
     return found;
   },
 
-  paintLabels(ctx, toX, toY, font) {
+  paintLabels(ctx, toX, toY, back, font) {
     ctx.font = `600 13px ${font}`;
     ctx.textAlign = "center";
     const widthOf = (text) => ctx.measureText(text).width;
     for (const peak of this.labeledPeaks(toX, toY, widthOf, this.roof + 14)) {
+      // Lines of other peaks must not run through the number.
+      ctx.fillStyle = back;
+      ctx.globalAlpha = 0.88;
+      ctx.fillRect(peak.x - peak.half, peak.y - 12, peak.half * 2, 15);
+      ctx.globalAlpha = 1;
       ctx.fillStyle = this.dye(peak.dye);
       ctx.fillText(peak.label, peak.x, peak.y);
     }

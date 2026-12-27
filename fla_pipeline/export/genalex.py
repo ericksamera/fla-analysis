@@ -10,6 +10,7 @@ class GenalexExporter(ExporterBase):
     """GenAlEx codominant layout: two columns per marker, or one if haploid."""
 
     filename = "genalex.csv"
+    purpose = "Population genetics inside Excel"
     about = "Missing genotypes are 0"
 
     def export(self, calls: list[Call]) -> str:

@@ -56,7 +56,8 @@
 }
 .fl-sample {
   position: relative;
-  width: 300px;
+  /* Narrower on a laptop, so that the toolbar stays in one row. */
+  width: clamp(180px, 100vw - 1150px, 300px);
   max-width: 100%;
 }
 .fl-sample::after {

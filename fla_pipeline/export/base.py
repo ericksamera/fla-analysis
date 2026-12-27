@@ -7,7 +7,8 @@ from fla_pipeline.models.call import Call
 
 class ExporterBase(ABC):
     filename: str
-    about: str  # shown beside the button
+    purpose: str  # what the program is for
+    about: str  # what to know about the file
 
     @abstractmethod
     def export(self, calls: list[Call]) -> str:

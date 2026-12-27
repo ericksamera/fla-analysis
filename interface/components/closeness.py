@@ -28,6 +28,10 @@ from interface.session import open_traces, project, sample_labels, worked_out
 MAP, TREE = "Map", "Tree"
 FIT, ROOMY = "Fit to screen", "Roomy"
 METHODS: dict[TreeMethod, str] = {"nj": "Neighbor joining", "upgma": "UPGMA"}
+METHOD_HELP = (
+    "Neighbor joining lets some branches change faster than others, and UPGMA assumes "
+    "that all change at the same speed."
+)
 QUICK = 200  # with more samples, branch support takes long enough to ask first
 
 
@@ -39,8 +43,14 @@ def map_or_tree(key: str) -> str:
         required=True,
         key=f"show_{key}",
         persist_state="session",
+        label_visibility="collapsed",
     )
     return chosen or MAP
+
+
+def chosen_view(key: str) -> str:
+    """The same choice, for a page that puts a tree somewhere else than a map."""
+    return st.session_state.get(f"show_{key}") or MAP
 
 
 def tree_method(key: str) -> str:
@@ -52,17 +62,16 @@ def tree_method(key: str) -> str:
         methods,
         index=methods.index(config.tree_method),
         format_func=lambda name: METHODS[name],
-        width=190,
+        width=170,
         key=f"tree_method_{key}",
-        help="Neighbor joining lets some branches change faster than others. UPGMA "
-        "assumes that all change at the same speed.",
+        label_visibility="collapsed",
     )
     rows = st.selectbox(
         "Rows",
         [FIT, ROOMY],
         width=140,
         key=f"rows_{key}",
-        help="Fit to screen puts the names closer together, if there are many.",
+        label_visibility="collapsed",
     )
     st.session_state["roomy_tree"] = rows == ROOMY  # for the tree drawn after this
     return config.tree_method
@@ -178,7 +187,7 @@ def _show_tree(
         )
     else:
         text = "Peaks of one marker belong together, so branches get no support number."
-    st.caption(text)
+    st.caption(f"{text} {METHOD_HELP}")
     with st.container(horizontal=True):
         if enough and not support and st.button("Work out branch support"):
             st.session_state[f"support_{key}"] = identity

@@ -12,6 +12,8 @@ const PREFS_KEY = "flare.viewer";
 const LANE = 18; // px per row of marker bars
 const PRIMER_END = 50; // bp; leftover primers below this don't set the scale
 const MIN_SPAN = 4; // bp
+const STRAY = 0.01; // share of the peaks at each end that don't decide where to look
+const WORTH_FITTING = 0.8; // of the trace; if the peaks take more, show all of it
 const DRAG_PX = 4;
 const STANDARD_VIEW = " standard"; // no marker name starts with a space
 
@@ -161,13 +163,14 @@ class Viewer extends Screen {
     this.root.classList.toggle("fl-calling", this.calling);
     const x = trace ? trace.x : [];
     this.full = x.length > 1 ? [x[0], x[x.length - 1]] : [0, 1];
+    this.busy = this.busyPart();
 
     // Another sample keeps the same place; another marker does not.
     const scope = call
       ? `${call.marker} ${this.home()}`
       : data.standard
         ? "standard"
-        : "whole";
+        : `whole ${data.samples[0]?.id}`; // another plate starts over
     if (!data.standard) this.placing = this.askSizes = null;
     if (memory.scope !== scope || !memory.view) {
       memory.scope = scope;
@@ -190,25 +193,53 @@ class Viewer extends Screen {
   home() {
     const { call } = this.data;
     if (this.data.standard) return this.standardHome();
-    if (!call || !this.calling) return [...this.full];
+    if (!call || !this.calling) return [...this.busy];
     return call.look ?? [call.from, call.to];
   }
 
-  /** Whether the usual alleles fill the view, but the marker goes on beside them. */
-  atUsual() {
+  /** All there is to see: the marker's range, or the trace. */
+  widest() {
     const { call } = this.data;
-    return Boolean(
-      this.calling &&
-      call.look &&
-      this.view &&
-      this.view.every((edge, i) => Math.abs(edge - call.look[i]) < 0.1),
-    );
+    return this.calling ? [call.from, call.to] : [...this.full];
   }
 
-  /** Fit the marker, or if it fits already, show all of its range. */
+  /** The part of the trace with the markers, and the peaks of any sample in this pool. */
+  busyPart() {
+    const { trace, markers, pool, standard } = this.data;
+    if (standard || !trace?.sized) return [...this.full];
+    const sizes = pool
+      .flatMap((peaks) =>
+        Object.entries(peaks).flatMap(([dye, found]) =>
+          dye === "LIZ" ? [] : found,
+        ),
+      )
+      .filter((size) => size > PRIMER_END)
+      .sort((a, b) => a - b);
+    const strays = Math.floor(sizes.length * STRAY);
+    const edges = [
+      ...sizes.slice(strays, sizes.length - strays),
+      ...markers.flatMap((marker) => [marker.low, marker.high]),
+    ];
+    if (!edges.length) return [...this.full];
+    const low = edges.reduce((a, b) => Math.min(a, b));
+    const high = edges.reduce((a, b) => Math.max(a, b));
+    const pad = Math.max(8, (high - low) * 0.05);
+    const [first, last] = this.full;
+    const part = [Math.max(first, low - pad), Math.min(last, high + pad)];
+    const share = (part[1] - part[0]) / (last - first);
+    return share > 0 && share < WORTH_FITTING ? part : [...this.full];
+  }
+
+  /** Whether the place to look first fills the view, but there is more beside it. */
+  atHome() {
+    const near = (a, b) => a.every((edge, i) => Math.abs(edge - b[i]) < 0.1);
+    const home = this.home();
+    return near(this.view, home) && !near(home, this.widest());
+  }
+
+  /** Go to the place to look first, or if that is shown already, show everything. */
   fit() {
-    const { call } = this.data;
-    this.setView(...(this.atUsual() ? [call.from, call.to] : this.home()));
+    this.setView(...(this.atHome() ? this.widest() : this.home()));
   }
 
   shownDyes() {
@@ -240,8 +271,11 @@ class Viewer extends Screen {
 
   nameFit() {
     const { call, standard } = this.data;
-    const what = call ? "marker" : standard ? "standard" : "trace";
-    this.el.fit.textContent = this.atUsual() ? "Whole range" : `Fit ${what}`;
+    const all = this.busy[0] === this.full[0] && this.busy[1] === this.full[1];
+    let label = all || this.atHome() ? "Fit trace" : "Fit peaks";
+    if (call) label = this.atHome() ? "Whole range" : "Fit marker";
+    if (standard) label = "Fit standard";
+    this.el.fit.textContent = label;
   }
 
   zoom(factor, center) {

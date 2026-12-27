@@ -28,6 +28,12 @@ div:has(> .st-key-rail) {position: sticky; top: 68px; align-self: flex-start}
 .st-key-rail button > div, .st-key-rail button > div > span
   {display: flex; flex-direction: column; align-items: center; gap: 1px}
 .st-key-rail button p {font-size: 12px}
+/* Beside the pages' names, if the window is wide enough for both. */
+@media (min-width: 1000px) {
+  div:has(> .st-key-example-note) {position: fixed; top: 10px; right: 64px;
+    width: auto; z-index: 1000000}
+  .st-key-example-note {flex-wrap: nowrap}
+}
 </style>
 """
 

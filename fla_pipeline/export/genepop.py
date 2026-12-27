@@ -11,6 +11,7 @@ class GenepopExporter(ExporterBase):
     """
 
     filename = "genepop.txt"
+    purpose = "Tests for Hardy-Weinberg and linkage"
     about = "Missing genotypes are 000. Populations are numbered in alphabetical order"
 
     def export(self, calls: list[Call]) -> str:

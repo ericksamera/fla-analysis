@@ -8,6 +8,7 @@ class StructureExporter(ExporterBase):
     """STRUCTURE: a line for each copy, so two for each diploid sample."""
 
     filename = "structure.txt"
+    purpose = "Sorts samples into genetic groups"
     about = (
         "In STRUCTURE, choose: missing value -9, a row of marker names, sample names, "
         "and a population for each sample. Populations are numbered in alphabetical "

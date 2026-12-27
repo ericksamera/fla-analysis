@@ -49,7 +49,7 @@ def allele_summary(peaks: pd.DataFrame, marker: MarkerConfig) -> pd.DataFrame:
             {
                 "Allele": allele,
                 "Samples": len(group),
-                "Typical size": round(middle, 2),
+                "Typical size (bp)": round(middle, 2),
                 "Spread (bp)": round(
                     float(group["size"].max() - group["size"].min()), 2
                 ),

@@ -10,10 +10,16 @@ from reference import MARKERS, reference_calls
 from streamlit.testing.v1 import AppTest
 
 from fla_pipeline.config import MarkerConfig
+from fla_pipeline.export import EXPORTERS
 from fla_pipeline.models.genotype import PEAK_LIST, GenotypeResult
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.project import Project
-from interface.plotting.population_plots import plot_pcoa
+from interface.plotting.population_plots import (
+    SYMBOL_TEXT,
+    marker_styles,
+    plot_pcoa,
+    with_symbol,
+)
 
 
 def reference_project(populations: bool = True) -> Project:
@@ -127,9 +133,20 @@ def test_export_dialog_offers_every_format() -> None:
     button(app, "Export").click().run()
 
     assert not app.exception
+    shown = texts(app)
+    for name, exporter in EXPORTERS.items():
+        assert f"**{name}**" in shown and exporter.purpose in shown
     buttons: Any = app.get("download_button")
-    labels = {b.label for b in buttons}
-    assert {"GenAlEx", "STRUCTURE", "Genepop"} <= labels
+    assert sum(b.label == "Download" for b in buttons) == len(EXPORTERS) + 2
+
+
+def test_populations_have_the_symbol_they_have_on_the_map() -> None:
+    populations = ["A", "B", "C"]
+    styles = marker_styles(populations)
+    for name in populations:
+        heading = with_symbol(name, populations)
+        assert heading == f"{SYMBOL_TEXT[styles[name]['symbol']]} {name}"
+    assert with_symbol("A", ["A"]) == "A"
 
 
 def test_project_with_an_old_distance_measure_opens() -> None:

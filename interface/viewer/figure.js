@@ -69,6 +69,14 @@ Object.assign(Viewer.prototype, {
       const wide = (text) => text.length * 7.5;
       for (const peak of this.labeledPeaks(toX, toY, wide, roof - 6))
         marks.push(
+          shape("rect", {
+            x: peak.x - peak.half,
+            y: peak.y - 12,
+            width: peak.half * 2,
+            height: 15,
+            fill: "#ffffff",
+            "fill-opacity": 0.88,
+          }),
           label(peak.x, peak.y, peak.label, {
             color: color(peak.dye),
             size: 13,

@@ -25,9 +25,11 @@ from fla_pipeline.analysis.shared_peaks import most_alike, presence_table, share
 from fla_pipeline.config import DistanceConfig
 from fla_pipeline.config.distance_config import PopulationMetric, SampleMetric
 from fla_pipeline.models.call import Call
+from interface.colors import dark_mode
 from interface.components.cite import cite_dialog, shown, start_over
 from interface.components.closeness import (
     TREE,
+    chosen_view,
     map_or_tree,
     named,
     show_closeness,
@@ -37,6 +39,7 @@ from interface.components.closeness import (
 from interface.components.known_samples import left_out_text
 from interface.components.marker_check import markers_note
 from interface.components.matches import matches_popup
+from interface.plotting.population_plots import marker_styles, with_symbol
 from interface.session import project, sample_labels, worked_out
 
 SAMPLES, POPULATIONS = "Samples", "Populations"
@@ -118,22 +121,22 @@ def used_calls(calls: list[Call], used: list[Call]) -> None:
         st.caption(text)
 
 
-def choose_metric(names: dict[Name, str], current: Name, about: str) -> Name:
+def choose_metric(names: dict[Name, str], current: Name) -> Name:
     options = list(names)
     return st.selectbox(
         "Distance",
         options,
         index=options.index(current),
         format_func=lambda name: names[name],
-        width=170,
+        width=145,
         # Without a key, the control would restart whenever the choice is stored.
         key="distance_" + "_".join(options),
-        help=about,
+        label_visibility="collapsed",
     )
 
 
 def closeness_controls(config: DistanceConfig) -> tuple[str, str, DeltaGenerator]:
-    with st.container(horizontal=True, vertical_alignment="bottom"):
+    with st.container(horizontal=True, vertical_alignment="center", gap="xsmall"):
         view = map_or_tree("genotypes")
         between = st.segmented_control(
             "Between",
@@ -142,17 +145,23 @@ def closeness_controls(config: DistanceConfig) -> tuple[str, str, DeltaGenerator
             required=True,
             key="between",
             persist_state="session",
+            label_visibility="collapsed",
         )
         if between == POPULATIONS:
             config.population_metric = choose_metric(
-                POPULATION_METRICS, config.population_metric, POPULATION_HELP
+                POPULATION_METRICS, config.population_metric
             )
         else:
-            config.metric = choose_metric(SAMPLE_METRICS, config.metric, SAMPLE_HELP)
+            config.metric = choose_metric(SAMPLE_METRICS, config.metric)
         if view == TREE:
             tree_method("genotypes")
         tools = tools_at_right()
     return view, between or SAMPLES, tools
+
+
+def closeness(calls: list[Call]) -> None:
+    """The map or tree, below its controls."""
+    closeness_section(calls, *closeness_controls(project().distance_config))
 
 
 def closeness_section(
@@ -186,6 +195,7 @@ def closeness_section(
                 f"the markers: {names}."
             )
     with st.expander("Table of distances"):
+        st.caption(POPULATION_HELP if between == POPULATIONS else SAMPLE_HELP)
         st.dataframe(table.round(3), height=300)
 
 
@@ -234,7 +244,8 @@ def diversity_section(calls: list[Call]) -> None:
                 for population in table
             },
             index=table.index,
-        )
+        ),
+        column_config=population_columns(list(map(str, table))),
     )
     st.caption(
         "Averages over markers. Allelic richness is the number of alleles expected in "
@@ -260,7 +271,7 @@ def hwe_section(calls: list[Call]) -> None:
     styled = corrected.style.format(lambda p: number(p, 3)).map(
         lambda p: "background-color: #fdecd0; color: #7a3d00" if p < UNLIKELY else ""
     )
-    st.dataframe(styled)
+    st.dataframe(styled, column_config=population_columns(list(map(str, corrected))))
     count = int(corrected.notna().to_numpy().sum())
     populations = {t.population for t in tests}
     small = {t.population for t in tests if t.samples < 20}
@@ -296,7 +307,7 @@ def average(values: np.ndarray) -> float | None:
     return float(known.mean()) if len(known) else None
 
 
-def markers_section(counts: list[AlleleCounts], populations: list[str]) -> None:
+def markers_section(counts: list[AlleleCounts]) -> None:
     st.markdown("**Markers**")
     rows = []
     for marker in counts:
@@ -324,17 +335,44 @@ def markers_section(counts: list[AlleleCounts], populations: list[str]) -> None:
             f"FST over all markers: {overall:.3f} (Weir and Cockerham). 0 means "
             "the populations don't differ."
         )
-    chosen = st.selectbox("Allele frequencies", [m.marker for m in counts])
-    marker = next(m for m in counts if m.marker == chosen)
-    share = st.column_config.ProgressColumn(format="%.2f", min_value=0, max_value=1)
+
+
+def frequencies_section(counts: list[AlleleCounts], populations: list[str]) -> None:
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown("**Allele frequencies**", width="stretch")
+        chosen = st.selectbox(
+            "Marker",
+            [m.marker for m in counts],
+            key="frequencies_of",
+            width=150,
+            label_visibility="collapsed",
+        )
+    marker = next((m for m in counts if m.marker == chosen), counts[0])
+    styles = marker_styles(populations, dark_mode())
     st.dataframe(
         pd.DataFrame(
             marker.frequencies.T,
             index=pd.Index(marker.alleles, name="Allele"),
             columns=populations,
         ),
-        column_config={population: share for population in populations},
+        column_config={
+            name: st.column_config.ProgressColumn(
+                with_symbol(name, populations),
+                format="%.2f",
+                min_value=0,
+                max_value=1,
+                color=styles[name]["color"],
+            )
+            for name in populations
+        },
     )
+
+
+def population_columns(populations: list[str]) -> dict[str, Any]:
+    return {
+        name: st.column_config.Column(with_symbol(name, populations), alignment="right")
+        for name in populations
+    }
 
 
 def shared_peaks_section(calls: list[Call]) -> None:
@@ -344,7 +382,7 @@ def shared_peaks_section(calls: list[Call]) -> None:
     shown("shared_peaks")
     shares = shared_peaks(presence_table(usable))
     st.markdown(f"**Samples by shared peaks** · {names}")
-    with st.container(horizontal=True, vertical_alignment="bottom"):
+    with st.container(horizontal=True, vertical_alignment="center", gap="xsmall"):
         view = map_or_tree("peaks")
         if view == TREE:
             tree_method("peaks")
@@ -416,16 +454,24 @@ def genotype_results(used: list[Call]) -> None:
     if not counts:
         st.info("No call can be used yet. Review the doubtful ones to include them.")
         return
-    view, between, tools = closeness_controls(project().distance_config)
-    if view == TREE:  # needs the whole width
-        closeness_section(used, view, between, tools)
+    populations = population_names(used)
+    if chosen_view("genotypes") == TREE:  # needs the whole width
+        closeness(used)
+        left, right = st.columns(2, gap="medium")
+        with left:
+            markers_section(counts)
+            frequencies_section(counts, populations)
+        with right:
+            diversity_section(used)
+            hwe_section(used)
+        return
     left, right = st.columns(2, gap="medium")
     with left:
-        if view != TREE:
-            closeness_section(used, view, between, tools)
-        markers_section(counts, population_names(used))
+        closeness(used)
+        markers_section(counts)
     with right:
         diversity_section(used)
+        frequencies_section(counts, populations)
         hwe_section(used)
 
 

@@ -265,10 +265,18 @@ def open_dialog() -> None:
 
 @st.dialog("Export", width="small")
 def export_dialog() -> None:
-    def button(label: str, data: str, name: str, about: str) -> None:
-        st.download_button(
-            label, data, file_name=name, mime="text/csv", width="stretch", help=about
-        )
+    def file(title: str, about: str, data: str, name: str, more: str = "") -> None:
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown(f"**{title}**  \n:small[:gray[{about}]]", width="stretch")
+            st.download_button(
+                "Download",
+                data,
+                file_name=name,
+                mime="text/csv",
+                icon=":material/download:",
+                help=more or None,
+                key=f"export_{name}",
+            )
 
     current = project()
     name = name_project()
@@ -276,19 +284,26 @@ def export_dialog() -> None:
         "Whole project (ZIP)", "export_save", name, type="primary", width="stretch"
     ):
         st.rerun()
-    st.caption("To go on later or on another computer. The files below are for others.")
-    peaks = peak_table(list(current.samples.values()), current.markers)
-    button("Peaks (CSV)", peaks.to_csv(index=False), "fla_peaks.csv", "All samples")
+    st.caption("Open it in FLAre later, or on another computer.")
+    st.caption("Tables for Excel or R")
     calls = current.calls()
+    if calls:
+        file(
+            "Genotypes (CSV)",
+            "Every call, with its status, reviewer and reasons",
+            review_table(calls, review_threshold()).to_csv(index=False),
+            "fla_results.csv",
+        )
+    peaks = peak_table(list(current.samples.values()), current.markers)
+    file(
+        "Peaks (CSV)",
+        "Every peak above the minimum height, in all samples",
+        peaks.to_csv(index=False),
+        "fla_peaks.csv",
+    )
     if not calls:
         st.caption("Genotypes can be exported once there is a marker.")
         return
-    button(
-        "Genotypes (CSV)",
-        review_table(calls, review_threshold()).to_csv(index=False),
-        "fla_results.csv",
-        "Every call, with its status, reviewer and reasons",
-    )
     used = current.analysis_calls()
     if not used:
         st.caption(
@@ -296,8 +311,15 @@ def export_dialog() -> None:
             f"{', '.join(EXPORTERS)}."
         )
         return
+    st.caption("For other programs")
     for name, exporter in EXPORTERS.items():
-        button(name, exporter.export(used), exporter.filename, exporter.about)
+        file(
+            name,
+            exporter.purpose,
+            exporter.export(used),
+            exporter.filename,
+            exporter.about,
+        )
     genotypes = current.calls_read_as("genotype")
     left_out = sum(bool(c.alleles) for c in genotypes) - sum(
         bool(c.alleles) for c in used
@@ -334,7 +356,9 @@ def example_note() -> None:
     """Above every page, as long as the example is open."""
     if project().name != EXAMPLE:
         return
-    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+    with st.container(
+        horizontal=True, vertical_alignment="center", gap="small", key="example-note"
+    ):
         st.caption(
             ":material/info: Made-up samples, to try FLAre with.", width="content"
         )

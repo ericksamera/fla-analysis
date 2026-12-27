@@ -38,6 +38,7 @@ def suggest_button(marker: MarkerConfig) -> None:
         "Suggest from peaks",
         icon=":material/auto_fix_high:",
         help="Works out the range and repeat length from the peaks of all samples",
+        width="stretch",
     ):
         st.session_state["suggest_for"] = marker.marker_uid
         st.rerun()

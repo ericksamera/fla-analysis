@@ -33,6 +33,7 @@ STATUS_STYLE = {
     review.NO_CALL: ("– ", ""),
     review.EMPTY: ("", "color: #6b7280"),
 }
+MOST_ROWS = 16  # that fit on a laptop screen. The table scrolls if there are more
 ALL, TO_CHECK, GOOD = "All", "To check", "Good"
 STATUS_COLOR = {
     TO_CHECK: "color: #d97706; font-weight: 600",
@@ -44,32 +45,30 @@ def plural(count: int, noun: str) -> str:
     return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
-def next_card(waiting: list[tuple[str, str]]) -> None:
-    calls = project().calls()
-    with st.container(border=True, horizontal=True, vertical_alignment="center"):
-        if not calls:
-            st.markdown(
-                "**Next** · Select a range in a trace to genotype it.", width="stretch"
-            )
-            if st.button("Open traces", type="primary"):
-                st.switch_page("interface/pages/traces.py")
-        elif waiting:
-            sample_id, marker = waiting[0]
-            sample = project().samples[sample_id]
-            result = (sample.marker_results or {})[marker]
-            reason = result.qc_flags[0] if result.qc_flags else "It is not certain."
-            st.markdown(
-                f"**Next** · {plural(len(waiting), 'call')} to check. First is "
-                f"{sample.name}, {marker}. {reason}",
-                width="stretch",
-            )
-            if st.button(f"Check {sample.name}", type="primary", key="next_check"):
-                open_traces(sample_id, marker)
-                st.rerun()
-        else:
-            st.markdown("**Next** · Every call is good or reviewed.", width="stretch")
-            if st.button("See the results", type="primary"):
-                st.switch_page("interface/pages/results.py")
+def next_step(waiting: list[tuple[str, str]]) -> None:
+    """At the end of the title's row."""
+    if not project().calls():
+        st.markdown("Select a range in a trace to genotype it.", width="content")
+        if st.button("Open traces", type="primary"):
+            st.switch_page("interface/pages/traces.py")
+    elif waiting:
+        sample_id, marker = waiting[0]
+        sample = project().samples[sample_id]
+        result = (sample.marker_results or {})[marker]
+        reason = result.qc_flags[0] if result.qc_flags else "It is not certain."
+        st.markdown(f"{plural(len(waiting), 'call')} to check", width="content")
+        if st.button(
+            f"Check {sample.name}",
+            type="primary",
+            key="next_check",
+            help=f"{marker}: {reason}",
+        ):
+            open_traces(sample_id, marker)
+            st.rerun()
+    else:
+        st.markdown("Every call is good or reviewed", width="content")
+        if st.button("See the results", type="primary"):
+            st.switch_page("interface/pages/results.py")
 
 
 def roles_card() -> None:
@@ -250,13 +249,18 @@ def samples_table(sample_ids: list[str], statuses: dict[str, str]) -> None:
         rows.append(row)
         styles.append(style)
     style_df = pd.DataFrame(styles)
+    longest = max(len(row["Sample"]) for row in rows)
     key = f"samples_{st.session_state.get('samples_filter', ALL)}"
     st.dataframe(
         pd.DataFrame(rows).style.apply(lambda _: style_df, axis=None),
         key=key,
         hide_index=True,
-        height="auto" if len(rows) <= 14 else 16 * 35 + 3,
-        column_config={"Sample": st.column_config.TextColumn(pinned=True)},
+        height="auto" if len(rows) <= MOST_ROWS else (MOST_ROWS + 1) * 35 + 3,
+        column_config={
+            "Sample": st.column_config.TextColumn(
+                pinned=True, width=min(240, 24 + 8 * longest)
+            )
+        },
         on_select=lambda: open_cell(key, sample_ids),
         selection_mode="single-cell",
     )
@@ -386,7 +390,6 @@ def run() -> None:
         st.info("No samples yet. Add .fsa files first.")
         return
     waiting = queue()
-    st.subheader(project().name or "This session")
     parts = [plural(len(samples), "sample")]
     if project().pools:
         count = len(set(project().joined().first.values()))
@@ -394,9 +397,12 @@ def run() -> None:
     if project().markers:
         parts.append(plural(len(project().markers), "marker"))
         parts.append(plural(len(project().calls()), "call"))
-    st.caption(" · ".join(parts))
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.subheader(project().name or "This session", width="content")
+        st.caption(" · ".join(parts), width="content")
+        st.space("stretch")
+        next_step(waiting)
     sizing_card()
-    next_card(waiting)
     roles_card()
     pools_card()
     changed_calls()

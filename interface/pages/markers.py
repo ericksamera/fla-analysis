@@ -4,6 +4,7 @@ import json
 
 import pandas as pd
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from fla_pipeline.analysis.alleles import split_samples
 from fla_pipeline.config import MarkerConfig
@@ -59,10 +60,15 @@ def delete_dialog(marker_uid: str, name: str) -> None:
             st.rerun()
 
 
-def edit_marker(marker: MarkerConfig) -> None:
-    """Every valid change is applied, and genotypes called again, at once."""
+def edit_marker(marker: MarkerConfig) -> DeltaGenerator:
+    """Every valid change is applied, and genotypes called again, at once.
+
+    Returns the place at the end of the row, for the button that suggests settings.
+    """
     uid = marker.marker_uid
-    columns = st.columns([3, 2, 2, 2, 2, 3], vertical_alignment="bottom")
+    columns = st.columns(
+        [24, 16, 15, 15, 14, 24, 17, 26], gap="xsmall", vertical_alignment="bottom"
+    )
     name = columns[0].text_input("Name", marker.marker, key=f"marker_{uid}").strip()
     # Keep an unrecognized imported dye visible, so that it can be corrected.
     dyes = list(dict.fromkeys([*MARKER_DYES, marker.channel]))
@@ -84,6 +90,8 @@ def edit_marker(marker: MarkerConfig) -> None:
     new_mode = columns[5].selectbox(
         "Bins", modes, index=modes.index(mode), key=f"mode_{uid}_{mode}"
     )
+    with columns[6]:
+        choose_reading(marker)
 
     if marker.channel not in MARKER_DYES:
         st.warning(
@@ -123,6 +131,24 @@ def edit_marker(marker: MarkerConfig) -> None:
     if marker.model_dump() != before:
         marker_changed()
         st.rerun()
+    return columns[7]
+
+
+def choose_reading(marker: MarkerConfig) -> None:
+    names = {"genotype": "Genotype", "peaks": "Peak list"}
+    chosen = st.selectbox(
+        "Read as",
+        list(names),
+        index=list(names).index(marker.read_as),
+        format_func=names.__getitem__,
+        key=f"read_as_{marker.marker_uid}_{marker.read_as}",
+        help="A genotype has one or two alleles. A peak list has any number, for "
+        "polyploids or a repeat found in many places. Switching undoes reviews of "
+        "this marker.",
+    )
+    if chosen != marker.read_as:
+        read_marker_as(marker, chosen)
+        st.rerun()
 
 
 def edit_pool(marker: MarkerConfig) -> None:
@@ -146,27 +172,15 @@ def edit_pool(marker: MarkerConfig) -> None:
         st.rerun()
 
 
-def edit_reading(marker: MarkerConfig, offer_suggestion: bool) -> None:
-    """Choose between a genotype and a peak list, in one row with smaller choices."""
-    names = {"genotype": "Genotype", "peaks": "Peak list"}
-    uid = marker.marker_uid
+def edit_pool_and_list(marker: MarkerConfig) -> None:
+    """What only some markers have: a pool, and the most peaks in a list."""
     with st.container(horizontal=True, vertical_alignment="bottom"):
-        chosen = st.segmented_control(
-            "Read as",
-            list(names),
-            format_func=names.__getitem__,
-            default=marker.read_as,
-            key=f"read_as_{uid}_{marker.read_as}",
-            help="A genotype has one or two alleles. A peak list has any number, for "
-            "polyploids or a repeat found in many places. Switching undoes reviews of "
-            "this marker.",
-        )
         if marker.lists_peaks:
             most = st.number_input(
                 "Most alleles (0: any number)",
                 min_value=0,
                 value=marker.most_alleles or 0,
-                key=f"most_{uid}",
+                key=f"most_{marker.marker_uid}",
                 width=220,
                 help="For a polyploid, its ploidy. Samples with more go to review.",
             )
@@ -175,12 +189,10 @@ def edit_reading(marker: MarkerConfig, offer_suggestion: bool) -> None:
                 marker_changed()
                 st.rerun()
         edit_pool(marker)
-        if offer_suggestion:
-            st.space("stretch")
-            suggest_button(marker)
-    if chosen and chosen != marker.read_as:
-        read_marker_as(marker, chosen)
-        st.rerun()
+
+
+def offer_peak_list(marker: MarkerConfig) -> None:
+    """If most samples have too many peaks for one diploid locus."""
     if project().should_list_peaks(marker):
         too_many, total = project().too_many_peaks(marker)
         with st.container(border=True, horizontal=True, vertical_alignment="center"):
@@ -329,33 +341,40 @@ def chosen_view() -> str:
     return chosen or SET_UP
 
 
+def list_tools(markers: list[MarkerConfig]) -> None:
+    """What is about all markers, or about how all are called."""
+    st.space("stretch")
+    if st.button("All markers...", icon=":material/table:"):
+        marker_table_dialog()
+    calling_settings()
+    if st.button("Load list", icon=":material/upload_file:"):
+        add_files_dialog()
+    st.download_button(
+        "Save list",
+        json.dumps([m.model_dump() for m in markers], indent=2),
+        file_name="marker_config.json",
+        mime="application/json",
+        icon=":material/download:",
+        disabled=not markers,
+    )
+
+
 def run() -> None:
     markers = project().markers
-    if markers and project().called_samples and chosen_view() == CHECK:
+    with st.container(horizontal=True, vertical_alignment="center"):
+        view = chosen_view() if markers and project().called_samples else SET_UP
+        if view == SET_UP:
+            list_tools(markers)
+    if view == CHECK:
         marker_check_section()
         return
-    marker = None
     with st.container(horizontal=True, vertical_alignment="center"):
-        if markers:
-            marker = choose_marker(markers)
+        marker = choose_marker(markers) if markers else None
         if st.button("Add marker", icon=":material/add:"):
             st.session_state["marker_shown"] = project().add_marker().marker_uid
             marker_changed()
             st.rerun()
         st.space("stretch")
-        if st.button("All markers...", icon=":material/table:"):
-            marker_table_dialog()
-        calling_settings()
-        if st.button("Load list", icon=":material/upload_file:"):
-            add_files_dialog()
-        st.download_button(
-            "Save list",
-            json.dumps([m.model_dump() for m in markers], indent=2),
-            file_name="marker_config.json",
-            mime="application/json",
-            icon=":material/download:",
-            disabled=not markers,
-        )
         if marker and st.button(
             "", icon=":material/delete:", help="Delete this marker", key="delete_marker"
         ):
@@ -367,9 +386,12 @@ def run() -> None:
         )
         return
     pools_overview()
-    edit_marker(marker)
-    has_suggestion = suggest_section(marker)
-    edit_reading(marker, offer_suggestion=not has_suggestion)
+    end_of_row = edit_marker(marker)
+    if not suggest_section(marker):
+        with end_of_row:
+            suggest_button(marker)
+    edit_pool_and_list(marker)
+    offer_peak_list(marker)
     if not marker.lists_peaks:
         edit_split_peaks(marker)
     if marker.lists_peaks:
