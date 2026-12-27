@@ -92,9 +92,14 @@ def go(page: Page, name: str) -> None:
 
 
 def picture(page: Page) -> Locator:
-    """The first of our own plots on this page."""
+    """The first of our own plots on this page, once nothing can move it any more.
+
+    Streamlit loads some fields when they are first needed. Until then it shows something
+    less tall in their place, so what is below them moves when they arrive.
+    """
     found = page.locator(".fl-picture").first
     expect(found.locator("svg")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("stSkeleton")).to_have_count(0, timeout=WAIT)
     return found
 
 
