@@ -1,83 +1,110 @@
-import pandas as pd
-from collections import Counter
-from scipy.stats import chisquare
+"""Exact test for Hardy-Weinberg proportions, for any number of alleles.
+
+Every population is tested by itself: samples pooled from populations that differ have
+too few heterozygotes even if each population is fine.
+"""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from math import log
+from typing import TypeVar
+
+import numpy as np
+from scipy.special import gammaln
+
+from fla_pipeline.models.call import Call
+
+MIN_SAMPLES = 5  # below this, no result would mean anything
+SHUFFLES = 10_000
+ENOUGH_HITS = 200  # a p-value this well known needs no more shuffles
+BATCH = 1_000
+
+Key = TypeVar("Key")
 
 
-def compute_hwe_stats(genotype_df: pd.DataFrame, marker_configs: dict) -> list[dict]:
+@dataclass(frozen=True)
+class HweTest:
+    marker: str
+    population: str
+    samples: int
+    p_value: float | None = None  # None without two alleles and enough samples
+    corrected: float | None = None  # for the number of tests (Holm)
+
+
+def hwe_tests(calls: list[Call]) -> list[HweTest]:
+    """One test for each marker in each population."""
+    groups: dict[tuple[str, str], list[list[int]]] = defaultdict(list)
+    for call in calls:
+        if len(call.alleles) == 2:
+            groups[call.marker, call.population].append(call.alleles)
+    # A correction for many tests needs p-values that are known more finely.
+    shuffles = max(SHUFFLES, 100 * len(groups))
+    found = {key: exact_p(group, shuffles) for key, group in sorted(groups.items())}
+    corrected = holm({key: p for key, p in found.items() if p is not None})
+    return [
+        HweTest(*key, len(groups[key]), p, corrected.get(key))
+        for key, p in found.items()
+    ]
+
+
+def exact_p(genotypes: list[list[int]], shuffles: int = SHUFFLES) -> float | None:
+    """How often chance gives genotypes at least as unlikely as these.
+
+    With the allele counts fixed, all genotypes are listed for two alleles. For more,
+    the alleles are shuffled among samples (Guo and Thompson, 1992).
     """
-    Computes per-marker allele frequencies and HWE test results.
-    Returns a list of dictionaries with marker, frequencies, and p-value (if available).
-    """
-    results = []
+    names = sorted({a for pair in genotypes for a in pair})
+    if len(genotypes) < MIN_SAMPLES or len(names) < 2:
+        return None
+    if len(names) == 2:
+        return _two_alleles(Counter(tuple(sorted(pair)) for pair in genotypes))
 
-    for marker in sorted(marker_configs.keys()):
-        sub_df = genotype_df[genotype_df["Marker"] == marker]
-        alleles = []
-
-        for g in sub_df["Genotype"]:
-            parts = str(g).split("/")
-            if len(parts) == 2:
-                alleles.extend(parts)
-
-        if not alleles:
-            continue
-
-        allele_counts = Counter(alleles)
-        total_alleles = sum(allele_counts.values())
-        freqs = {
-            allele: count / total_alleles for allele, count in allele_counts.items()
-        }
-        sorted_alleles = sorted(freqs.items(), key=lambda x: -x[1])
-
-        entry = {
-            "marker": marker,
-            "allele_frequencies": {a: round(f, 4) for a, f in sorted_alleles},
-            "p_value": None,
-            "hwe_tested": False,
-            "hwe_message": "",
-        }
-
-        if len(allele_counts) == 2:
-            alleles_sorted = sorted(allele_counts)
-            p = freqs[alleles_sorted[0]]
-            q = freqs[alleles_sorted[1]]
-            expected = {
-                f"{alleles_sorted[0]}/{alleles_sorted[0]}": p**2 * len(sub_df),
-                f"{alleles_sorted[1]}/{alleles_sorted[1]}": q**2 * len(sub_df),
-                f"{alleles_sorted[0]}/{alleles_sorted[1]}": 2 * p * q * len(sub_df),
-            }
-
-            observed = Counter(sub_df["Genotype"])
-            observed_counts = [observed.get(g, 0) for g in expected]
-            expected_counts = list(expected.values())
-
-            if all(e >= 1 for e in expected_counts):
-                chi2, pval = chisquare(f_obs=observed_counts, f_exp=expected_counts)
-                entry["p_value"] = round(pval, 4)
-                entry["hwe_tested"] = True
-            else:
-                entry["hwe_message"] = "HWE test skipped (expected counts too low)."
-        else:
-            entry["hwe_message"] = "HWE test only available for biallelic markers."
-
-        results.append(entry)
-
-    return results
+    codes = np.searchsorted(names, np.array(genotypes))
+    observed = _log_chance(codes[None], len(names))[0]
+    copies = codes.ravel()
+    random = np.random.default_rng(0)  # the same data always gives the same answer
+    hits = done = 0
+    while done < shuffles and hits < ENOUGH_HITS:
+        shuffled = random.permuted(np.tile(copies, (BATCH, 1)), axis=1)
+        chances = _log_chance(shuffled.reshape(BATCH, -1, 2), len(names))
+        hits += int(np.sum(chances <= observed + 1e-9))
+        done += BATCH
+    return (hits + 1) / (done + 1)
 
 
-def display_hwe_results(hwe_results: list[dict]):
-    import streamlit as st
+def _log_chance(genotypes: np.ndarray, alleles: int) -> np.ndarray:
+    """Log probability of each set of genotypes (rows), up to a constant."""
+    low, high = genotypes.min(axis=2), genotypes.max(axis=2)
+    rows = np.arange(len(genotypes))[:, None]
+    pairs = alleles * alleles
+    counts = np.bincount(
+        (rows * pairs + low * alleles + high).ravel(), minlength=len(rows) * pairs
+    ).reshape(-1, pairs)
+    return np.sum(low != high, axis=1) * log(2) - gammaln(counts + 1).sum(axis=1)
 
-    st.subheader("Hardy-Weinberg Equilibrium & Allele Summary")
-    with st.expander("Per-marker allele frequencies and HWE test", expanded=False):
-        for result in hwe_results:
-            st.markdown(f"**{result['marker']}**")
-            st.write(
-                "Allele frequencies:",
-                {a: f"{f:.2f}" for a, f in result["allele_frequencies"].items()},
-            )
 
-            if result["hwe_tested"]:
-                st.write(f"Hardy-Weinberg p-value: `{result['p_value']}`")
-            elif result["hwe_message"]:
-                st.write(result["hwe_message"])
+def _two_alleles(counts: Counter) -> float:
+    rare, common = sorted(
+        Counter(a for pair in counts.elements() for a in pair).values()
+    )
+    mixed = np.arange(rare % 2, rare + 1, 2)  # possible numbers of heterozygotes
+    chances = (
+        mixed * log(2)
+        - gammaln(mixed + 1)
+        - gammaln((rare - mixed) / 2 + 1)
+        - gammaln((common - mixed) / 2 + 1)
+    )
+    chances = np.exp(chances - chances.max())
+    found = sum(n for (a, b), n in counts.items() if a != b)
+    limit = chances[mixed == found][0] * (1 + 1e-9)
+    return float(chances[chances <= limit].sum() / chances.sum())
+
+
+def holm(p_values: dict[Key, float]) -> dict[Key, float]:
+    """Correct p-values for how many there are (Holm, 1979)."""
+    corrected, highest = {}, 0.0
+    ordered = sorted(p_values.items(), key=lambda item: item[1])
+    for done, (key, p) in enumerate(ordered):
+        highest = max(highest, min(1.0, p * (len(ordered) - done)))
+        corrected[key] = highest
+    return corrected

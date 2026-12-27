@@ -1,23 +1,18 @@
-# fla_pipeline/config/global_config.py
-
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class GlobalConfig(BaseModel):
-    ploidy: int = 2
-    min_peak_height: int = 1000
-    min_peak_position: int = 5
-    relative_peak_threshold: float = 0.3
-    bin_tolerance: int = 1
-    bin_extend: int = 2
-    intensity_weight: float = 1.0
-    ratio_weight: float = 1.0
-    stutter_weight: float = 1.0
-    stutter_ratio_threshold: float = 0.85
-    stutter_tolerance: float = 0.5
-    instrument_saturation_value: float = 30_000
-    qc_confidence_scale: float = 0.75
-    diploid_strategy: str = "probabilistic"
-    liz_peak_penalty_ratio: float = 1.25
-    min_genotype_confidence: float = 0.0
-    stutter_step_decay: float = 0.5
+    """What can be changed for a whole project.
+
+    Numbers that nobody should have to change are beside the code that uses them.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    # Above 2 can be loaded from old projects, but not analyzed.
+    ploidy: int = Field(default=2, ge=1)
+    min_peak_height: int = Field(default=1000, ge=0)
+    # Leftover primers are tall and short, and are never alleles.
+    min_peak_position: int = Field(default=50, ge=0)
+    # Depends on the instrument. Not in the app: older ones overload at lower signals.
+    instrument_saturation_value: float = Field(default=30_000, gt=0)

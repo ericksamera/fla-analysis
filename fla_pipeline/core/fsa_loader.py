@@ -1,34 +1,53 @@
-# fla_pipeline/core/fsa_loader.py
+from typing import BinaryIO
 
-from typing import Any, Dict
-from Bio import SeqIO
 import numpy as np
+from Bio import SeqIO
+
+from fla_pipeline.config.global_config import GlobalConfig
+from fla_pipeline.core.size_standard import size_trace, standard_named
+from fla_pipeline.models.trace import Trace
+
+# Where the instrument software stores each processed dye.
+CHANNEL_TAGS = {
+    "6-FAM": "DATA9",
+    "VIC": "DATA10",
+    "NED": "DATA11",
+    "PET": "DATA12",
+    "LIZ": "DATA205",  # Size standard
+}
+SIZE_TAG = "SMap2"
+STANDARD_TAG = "StdF1"
+WELL_TAG = "TUBE1"
+PLATE_TAG = "CTNM1"
 
 
-def load_fsa(file_path: str) -> Dict[str, Any]:
+def load_fsa(source: str | BinaryIO) -> Trace:
+    """Read a .fsa or .ab1 file, given its path or an open binary file.
+
+    The trace is sized from its size standard if the file has no usable sizes.
     """
-    Loads an FSA file and extracts channel traces and size map.
-
-    Args:
-        file_path (str): Path to the .fsa or .ab1 file.
-
-    Returns:
-        Dict with keys:
-            - name: str (filename)
-            - smap: np.ndarray (size values)
-            - channels: Dict[str, np.ndarray] (intensity values per dye channel)
-    """
-    fsa = SeqIO.read(file_path, "abi")
-    raw = fsa.annotations["abif_raw"]
-
-    # Convert to numpy arrays
-    smap = np.array(raw.get("SMap2", []), dtype=float)
+    record = SeqIO.read(source, "abi")
+    raw = record.annotations["abif_raw"]
     channels = {
-        "6-FAM": np.array(raw.get("DATA9", []), dtype=float),
-        "VIC": np.array(raw.get("DATA10", []), dtype=float),
-        "NED": np.array(raw.get("DATA11", []), dtype=float),
-        "PET": np.array(raw.get("DATA12", []), dtype=float),
-        "LIZ": np.array(raw.get("DATA205", []), dtype=float),  # Size standard
+        dye: np.array(raw.get(tag, []), dtype=float)
+        for dye, tag in CHANNEL_TAGS.items()
     }
+    smap, sizing = size_trace(
+        np.array(raw.get(SIZE_TAG, []), dtype=float),
+        channels,
+        standard_named(_text(raw.get(STANDARD_TAG))),
+        GlobalConfig().instrument_saturation_value,
+    )
+    return Trace(
+        name=record.name,
+        smap=smap,
+        channels=channels,
+        sizing=sizing,
+        well=_text(raw.get(WELL_TAG)),
+        plate=_text(raw.get(PLATE_TAG)),
+    )
 
-    return {"name": fsa.name, "smap": smap, "channels": channels}
+
+def _text(value: bytes | str | None) -> str:
+    text = value.decode(errors="replace") if isinstance(value, bytes) else value or ""
+    return text.strip("\0 ")

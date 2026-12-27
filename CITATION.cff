@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: If you use FLAre in your research, please cite it.
+title: "FLAre: fragment length analysis reporter for microsatellites"
+type: software
+version: 3.0.0
+date-released: 2026-12-26
+license: MIT
+repository-code: https://github.com/ericksamera/fla-analysis
+authors:
+  - family-names: Samera
+    given-names: Gennerick J.
+    orcid: https://orcid.org/0009-0007-4253-6718

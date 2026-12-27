@@ -1,30 +1,31 @@
-# fla_pipeline/config/distance_config.py
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
-from typing import Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+SampleMetric = Literal["bruvo", "shared_alleles"]
+PopulationMetric = Literal["nei_1983", "nei_1972", "fst"]
+TreeMethod = Literal["nj", "upgma"]
+
+# Names in older projects. "nei" compared two samples by the alleles they share.
+OLD_METRICS = {"nei": "shared_alleles", "allele_match": "shared_alleles"}
+NEVER_WORKED = {"da", "dst", "fst", "dsw", "dmu2", "gst", "gst_star", "jost_d"}
 
 
 class DistanceConfig(BaseModel):
-    # Keep legacy names loadable; DistanceCalculator rejects unregistered metrics.
-    metric: Literal[
-        "bruvo",
-        "nei",
-        "da",
-        "dst",
-        "fst",
-        "dsw",
-        "dmu2",
-        "gst",
-        "gst_star",
-        "jost_d",
-        "allele_match",
-        "shared_alleles",
-    ] = "bruvo"
+    model_config = ConfigDict(validate_assignment=True)
+
+    metric: SampleMetric = "bruvo"  # between samples
+    population_metric: PopulationMetric = "nei_1983"
+    tree_method: TreeMethod = "nj"
     min_confidence: float = Field(default=0.8, ge=0.0, le=1.0)
     min_sample_count: int = Field(default=2, ge=1)
-    impute_missing: bool = False
-    bias_correction: bool = False
-    debug_mode: bool = False
-    imputation_strategy: Optional[Literal["mode", "mean"]] = None
-    confidence_filter_enabled: bool = True
-    marker_exclusion_enabled: bool = True
+    # With pools, a sample can lack many markers. Below this share of them, its distances
+    # say too little to be shown.
+    min_marker_share: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    @field_validator("metric", mode="before")
+    @classmethod
+    def _update_old_names(cls, metric: Any) -> Any:
+        if metric in NEVER_WORKED:
+            return "bruvo"
+        return OLD_METRICS.get(metric, metric)

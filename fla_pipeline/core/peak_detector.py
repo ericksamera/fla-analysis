@@ -1,120 +1,177 @@
-# fla_pipeline/core/peak_detector.py
-
 from collections import defaultdict
-from fla_pipeline.config.global_config import GlobalConfig
-from fla_pipeline.models.peak import Peak
-from fla_pipeline.utils.saturation import correct_if_saturated
-from typing import Dict, List, Tuple
+from dataclasses import dataclass, field, replace
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.signal import find_peaks
 
+from fla_pipeline.config.global_config import GlobalConfig
+from fla_pipeline.core.saturation import clipped_runs, estimate_peak
+from fla_pipeline.core.spikes import remove_spikes, width_at_half_height
+from fla_pipeline.models.peak import Peak, RemovedPeak
+
+LIZ_MIN_PEAK_HEIGHT = 100
+SMALL_PEAK = 0.15  # of the minimum height; lower ones are treated as noise
+SMALLEST_PEAK = 100.0
+
+# Pull-up is one dye leaking into another: a small copy at the same position.
+PULLUP_DISTANCE = 0.25  # bp
+PULLUP_RATIO = 0.10  # up to this share of the taller peak, it is removed
+PULLUP_RATIO_SATURATED = 0.30  # past the detector's limit more leaks: check these
+
+SuppressedPeaks = dict[str, list[RemovedPeak]]
+
+
+@dataclass
+class DetectedPeaks:
+    peaks: dict[str, list[Peak]] = field(default_factory=dict)
+    # Under the minimum height: never called, but may show that an allele was missed.
+    small: dict[str, list[Peak]] = field(default_factory=dict)
+    suppressed: SuppressedPeaks = field(default_factory=dict)
+    max_liz_intensity: float = 0.0
+
+    def moved(self, shift: float) -> "DetectedPeaks":
+        """A copy with every size moved."""
+
+        def move(peaks: dict[str, list[Peak]]) -> dict[str, list[Peak]]:
+            return {
+                dye: [replace(p, position=round(p.position + shift, 2)) for p in found]
+                for dye, found in peaks.items()
+            }
+
+        return DetectedPeaks(
+            move(self.peaks),
+            move(self.small),
+            {
+                dye: [p._replace(position=round(p.position + shift, 2)) for p in found]
+                for dye, found in self.suppressed.items()
+            },
+            self.max_liz_intensity,
+        )
+
 
 def detect_peaks(
     smap: NDArray[np.float64],
-    channels: Dict[str, NDArray[np.float64]],
+    channels: dict[str, NDArray[np.float64]],
     config: GlobalConfig,
-) -> Tuple[Dict[str, List[Peak]], float, Dict[str, List[Tuple[float, float]]]]:
-    peak_dict: Dict[str, List[Peak]] = {}
-    suppressed_peaks: Dict[str, List[Tuple[float, float]]] = defaultdict(list)
-
+) -> DetectedPeaks:
     if len(smap) == 0:
-        return peak_dict, 0.0, suppressed_peaks
+        return DetectedPeaks()
 
-    # Step 1: Detect peaks per channel
-    for ch_name, intensity_array in channels.items():
-        if ch_name == "LIZ":
-            peak_indices, _ = find_peaks(intensity_array, height=100, distance=3)
-        else:
-            peak_indices, _ = find_peaks(
-                intensity_array, height=config.min_peak_height, distance=3
+    lowest = min(
+        max(SMALLEST_PEAK, SMALL_PEAK * config.min_peak_height), config.min_peak_height
+    )
+    found = {
+        dye: channel_peaks(
+            smap, trace, LIZ_MIN_PEAK_HEIGHT if dye == "LIZ" else lowest, config
+        )
+        for dye, trace in channels.items()
+    }
+    # Spikes first, so that they are not taken for the source of pull-up.
+    found, spikes = remove_spikes(found, smap, channels)
+    found, pull_up = _suppress_pullup(found)
+    result = DetectedPeaks()
+    for dye, peaks in found.items():
+        height = LIZ_MIN_PEAK_HEIGHT if dye == "LIZ" else config.min_peak_height
+        result.peaks[dye] = [p for p in peaks if p.intensity >= height]
+        result.small[dye] = [p for p in peaks if p.intensity < height]
+        removed = [
+            p for p in [*spikes[dye], *pull_up.get(dye, [])] if p.intensity >= height
+        ]
+        if removed:
+            result.suppressed[dye] = removed
+    result.max_liz_intensity = max(
+        (p.intensity for p in result.peaks.get("LIZ", [])), default=0.0
+    )
+    return result
+
+
+def channel_peaks(
+    smap: NDArray[np.float64],
+    trace: NDArray[np.float64],
+    min_height: float,
+    config: GlobalConfig,
+    min_prominence: float | None = None,
+) -> list[Peak]:
+    """Every peak of one dye, in size order."""
+    trace = trace[: len(smap)]
+    limit = config.instrument_saturation_value
+    runs = clipped_runs(trace, limit)
+    peaks = []
+    for run in runs:
+        top = estimate_peak(smap, trace, run, limit)
+        peaks.append(
+            Peak(
+                position=round(top.position, 2),
+                intensity=round(top.height, 2),
+                saturated=True,
+                note="Saturated; height estimated from the sides of the peak.",
+                width=top.width,
+                doubt=(
+                    ""
+                    if top.reliable
+                    else "is saturated, and its true height can't be estimated"
+                ),
             )
+        )
 
-        peaks: List[Peak] = []
-        for peak_index in peak_indices:
-            idx = int(peak_index)
-            if idx >= len(smap):
-                continue
-
-            size = float(smap[idx])
-            if size < config.min_peak_position:
-                continue
-
-            raw_intensity = float(intensity_array[idx])
-            saturated = raw_intensity >= config.instrument_saturation_value
-
-            if saturated:
-                corrected_intensity, corrected_position, width = correct_if_saturated(
-                    idx, smap, intensity_array
-                )
-                note = f"Saturated; corrected via Gaussian fit (μ={corrected_position:.2f}, FWHM={width:.2f})"
-            else:
-                corrected_intensity = raw_intensity
-                corrected_position = size
-                width = 0.0
-                note = ""
-
-            peak = Peak(
-                position=round(corrected_position, 2),
-                intensity=round(corrected_intensity, 2),
-                saturated=saturated,
-                note=note,
-                corrected_intensity=round(corrected_intensity, 2),
-                width=width,
-            )
-
-            peaks.append(peak)
-
-        peak_dict[ch_name] = peaks
-
-    # Step 2: Cross-channel artifact detection
-    all_peaks: List[Tuple[float, float, str, Peak]] = []
-    for channel, peaks in peak_dict.items():
-        for pk in peaks:
-            all_peaks.append((pk.position, pk.intensity, channel, pk))
-
-    # Group by rounded position
-    position_map: Dict[float, List[Tuple[str, float, Peak]]] = defaultdict(list)
-    for pos, intensity, ch, pk in all_peaks:
-        key = round(pos, 1)  # or 0.2 for tighter tolerance
-        position_map[key].append((ch, intensity, pk))
-
-    for peak_group in position_map.values():
-        if len(peak_group) < 2:
+    scans, _ = find_peaks(
+        trace, height=min_height, distance=3, prominence=min_prominence
+    )
+    for scan in map(int, scans):
+        # The top of a saturated peak is already one peak, however ragged it is.
+        if any(first - 2 <= scan <= last + 2 for first, last in runs):
             continue
-
-        non_liz_peaks = [item for item in peak_group if item[0] != "LIZ"]
-
-        if non_liz_peaks:
-            dominant_ch, dom_intensity, dom_pk = max(
-                non_liz_peaks, key=lambda item: item[1]
+        height = round(float(trace[scan]), 2)
+        peaks.append(
+            Peak(
+                round(float(smap[scan]), 2),
+                height,
+                width=round(width_at_half_height(smap, trace, scan), 3),
             )
+        )
+    return sorted(
+        (p for p in peaks if p.position >= config.min_peak_position),
+        key=lambda p: p.position,
+    )
 
-            # Only proceed if dominant peak is saturated or very wide (flat)
-            if not dom_pk.saturated and dom_pk.width < 0.2:
+
+def _suppress_pullup(
+    peaks: dict[str, list[Peak]],
+) -> tuple[dict[str, list[Peak]], SuppressedPeaks]:
+    """Take out small copies of a much taller peak in another dye."""
+    kept: dict[str, list[Peak]] = {}
+    suppressed: SuppressedPeaks = defaultdict(list)
+    for dye, dye_peaks in peaks.items():
+        kept[dye] = []
+        for peak in dye_peaks:
+            source = None if dye == "LIZ" else _pullup_source(peak, dye, peaks)
+            if source is None:
+                kept[dye].append(peak)
                 continue
-        else:
-            continue  # skip suppression entirely if only L
-
-        shared_rounded = round(dom_pk.position, 1)
-
-        for ch, intensity, pk in peak_group:
-            # Group order follows channel insertion order, not peak intensity.
-            # Pull-up artifacts can only occur in a different channel.
-            if ch == dominant_ch:
+            source_dye, tall = source
+            if peak.intensity <= PULLUP_RATIO * tall.intensity:
+                suppressed[dye].append(RemovedPeak(peak.position, peak.intensity))
                 continue
-            if round(pk.position, 1) != shared_rounded:
-                continue
+            peak.doubt = (
+                f"may be pull-up from a saturated {source_dye} peak at the same size"
+            )
+            kept[dye].append(peak)
+    return kept, dict(suppressed)
 
-            ratio = intensity / dom_intensity if dom_intensity else 0
-            if ratio >= 0.1:
-                pk.note += (
-                    f" Suppressed: pull-up from {dominant_ch}, ratio={ratio:.2f}."
-                )
-                suppressed_peaks[ch].append((pk.position, intensity))
 
-                peak_dict[ch] = [p for p in peak_dict[ch] if p is not pk]
-
-    liz_peaks = peak_dict.get("LIZ", [])
-    max_liz_intensity = max((p.intensity for p in liz_peaks), default=0.0)
-    return peak_dict, max_liz_intensity, suppressed_peaks
+def _pullup_source(
+    peak: Peak, dye: str, peaks: dict[str, list[Peak]]
+) -> tuple[str, Peak] | None:
+    """The tallest peak of another dye that could have leaked into this one."""
+    sources = [
+        (other, tall)
+        for other, other_peaks in peaks.items()
+        if other != dye
+        for tall in other_peaks
+        if abs(tall.position - peak.position)
+        <= max(PULLUP_DISTANCE, tall.width / 2 if tall.saturated else 0.0)
+        and peak.intensity
+        <= tall.intensity * (PULLUP_RATIO_SATURATED if tall.saturated else PULLUP_RATIO)
+    ]
+    return max(sources, key=lambda source: source[1].intensity, default=None)
