@@ -158,7 +158,10 @@ def test_a_branch_of_the_tree_can_be_kept(example: Page) -> None:
     go(example, "Results")
     picture(example)
     example.get_by_text("Tree", exact=True).click()
-    expect(example.locator(".fl-chosen")).to_contain_text("or a branch", timeout=WAIT)
+    # The map can still be there for a moment.
+    expect(example.locator(".fl-chosen")).to_have_text(
+        [re.compile("or a branch")], timeout=WAIT
+    )
     plot = picture(example)
     plot.focus()
     for _ in range(45):  # past the 39 samples come the branches
@@ -230,3 +233,24 @@ def test_only_the_traces_in_a_folder_are_added(page: Page, tmp_path: Path) -> No
     folder.set_input_files(tmp_path)
     expect(page.get_by_text("two.fsa").first).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("notes.txt")).to_have_count(0)
+
+
+def test_the_results_are_in_tabs_and_a_marker_can_be_clicked(example: Page) -> None:
+    go(example, "Results")
+    picture(example)
+    example.get_by_role("tab", name="Markers").click()
+    expect(example.get_by_text("Ex04: allele frequencies")).to_be_visible(timeout=WAIT)
+    table = example.get_by_test_id("stDataFrame").filter(visible=True).first
+    box = table.bounding_box()
+    assert box
+    # Two rows of headings and two rows of markers, 35 px each.
+    example.mouse.click(box["x"] + 100, box["y"] + 35 * 3.5)
+    expect(example.get_by_text("Ex02: allele frequencies")).to_be_visible(timeout=WAIT)
+    go(example, "Samples")
+    expect(example.get_by_role("tab", name="Map and tree")).to_have_count(
+        0, timeout=WAIT
+    )
+    go(example, "Results")
+    expect(example.get_by_text("Ex02: allele frequencies")).to_be_visible(timeout=WAIT)
+    example.get_by_role("tab", name="Map and tree").click()
+    picture(example)

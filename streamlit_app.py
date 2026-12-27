@@ -33,6 +33,10 @@ div:has(> .st-key-rail) {position: sticky; top: 68px; align-self: flex-start}
 .st-key-marker-fields [data-testid='stColumn'] {min-width: 118px}
 .st-key-marker-fields [data-testid='stColumn']:is(:nth-child(6), :nth-child(8))
   {min-width: 172px}
+/* Two columns of results that go below each other in a narrow window. */
+[class*='st-key-beside-'] > [data-testid='stLayoutWrapper'] > [data-testid='stHorizontalBlock']
+  {flex-wrap: wrap}
+[class*='st-key-beside-'] [data-testid='stColumn'] {min-width: min(100%, 460px)}
 /* Beside the pages' names, if the window is wide enough for both. */
 @media (min-width: 1000px) {
   div:has(> .st-key-example-note) {position: fixed; top: 10px; right: 64px;

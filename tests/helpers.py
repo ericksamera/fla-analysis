@@ -33,11 +33,15 @@ def open_page(
     config: GlobalConfig | None = None,
     samples: dict[str, Sample] | None = None,
     project: Project | None = None,
+    **remembered: Any,
 ) -> AppTest:
+    """A page with this project, in a session that remembers these values."""
     app = AppTest.from_file(APP, default_timeout=60)
     app.session_state["project"] = project or Project(
         samples=samples or {}, markers=markers or [], config=config or GlobalConfig()
     )
+    for name, value in remembered.items():
+        app.session_state[name] = value
     app.run()
     app.switch_page(f"interface/pages/{page}.py").run()
     assert not app.exception

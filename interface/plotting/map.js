@@ -1,6 +1,6 @@
 // Samples or populations as points: those that are alike are close together.
 
-const MAP = { height: 470, left: 66, right: 16, top: 14, bottom: 54 };
+const MAP = { height: 500, left: 66, right: 16, top: 14, bottom: 54 };
 
 class MapPlot extends Plot {
   about() {

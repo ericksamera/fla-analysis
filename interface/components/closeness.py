@@ -1,6 +1,6 @@
 """How close samples or populations are, as a map or a tree."""
 
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 import pandas as pd
@@ -41,6 +41,7 @@ METHOD_HELP = (
     "Neighbor joining lets some branches change faster than others, and UPGMA assumes "
     "that all change at the same speed."
 )
+Name = TypeVar("Name", bound=str)
 QUICK = 200  # with more samples, branch support takes long enough to ask first
 
 
@@ -57,9 +58,27 @@ def map_or_tree(key: str) -> str:
     return chosen or MAP
 
 
-def chosen_view(key: str) -> str:
-    """The same choice, for a page that puts a tree somewhere else than a map."""
-    return st.session_state.get(f"show_{key}") or MAP
+def choose_metric(place: str, names: dict[Name, str], setting: str) -> Name:
+    """A distance, stored as this setting of the project.
+
+    A page can offer the same one in two places, so what counts is the project's.
+    """
+    config = project().distance_config
+    key = f"{setting}_{place}"
+
+    def store() -> None:
+        setattr(config, setting, st.session_state[key])
+
+    st.session_state[key] = getattr(config, setting)
+    return st.selectbox(
+        "Distance",
+        list(names),
+        format_func=lambda name: names[name],
+        width=145,
+        key=key,
+        on_change=store,
+        label_visibility="collapsed",
+    )
 
 
 def tree_method(key: str) -> str:

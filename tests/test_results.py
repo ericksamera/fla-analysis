@@ -3,17 +3,31 @@
 import json
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 from helpers import button, make_marker, open_page, project_in
 from reference import MARKERS, reference_calls
 from streamlit.testing.v1 import AppTest
 
+from fla_pipeline.analysis.allele_counts import count_alleles
+from fla_pipeline.analysis.hwe_analysis import HweTest
 from fla_pipeline.config import MarkerConfig
 from fla_pipeline.export import EXPORTERS
 from fla_pipeline.models.genotype import PEAK_LIST, GenotypeResult
 from fla_pipeline.models.sample import Sample
 from fla_pipeline.project import Project
+from interface.components.marker_results import (
+    CHOSEN,
+    HWE,
+    ORANGE,
+    marker_table,
+    row_style,
+)
+from interface.components.population_results import (
+    closest_and_furthest,
+    distance_table,
+)
 from interface.plotting.population_plots import (
     SYMBOL_TEXT,
     described,
@@ -56,7 +70,8 @@ def distance_options(app: AppTest) -> Any:
 
 def test_map_and_tree_of_samples_and_populations() -> None:
     app = open_page("results", project=reference_project())
-    assert "FST over all markers: 0.222" in texts(app)
+    (overall,) = app.metric
+    assert (overall.label, overall.value) == ("FST over all markers", "0.222")
 
     for between, options in (
         ("Populations", ["Nei (1983)", "Nei (1972)", "FST"]),
@@ -89,7 +104,7 @@ def test_tree_with_few_markers_says_why_it_has_no_support_numbers() -> None:
 
 def test_one_population_is_explained() -> None:
     app = open_page("results", project=reference_project(populations=False))
-    assert "FST over all markers" not in texts(app)
+    assert not app.metric
     pick(app, "Between", "Populations")
 
     assert "All samples are in one population." in texts(app)
@@ -174,3 +189,71 @@ def test_map_shows_variation_and_samples_in_one_place() -> None:
         "Axis 2 (10.0% of the variation)",
     ]
     assert [place["samples"] for place in plot["places"]] == [[0, 1], [2]]
+
+
+def test_a_distance_offered_twice_is_one_setting() -> None:
+    app = open_page("results", project=reference_project())
+    pick(app, "Between", "Populations")
+    for i, chosen in ((0, "fst"), (1, "nei_1972"), (0, "nei_1983")):
+        [s for s in app.selectbox if s.label == "Distance"][i].select(chosen).run()
+        assert not app.exception
+        both = [s.value for s in app.selectbox if s.label == "Distance"]
+        assert both == [chosen, chosen]
+        assert project_in(app).distance_config.population_metric == chosen
+
+
+def test_the_open_tab_and_marker_are_remembered() -> None:
+    app = open_page("results", project=reference_project())
+    names = [tab.label for tab in app.tabs]
+    assert names == ["Map and tree", "Populations", "Markers"]
+    assert app.session_state["results_tabs"] == "Map and tree"
+
+    app = open_page(
+        "results",
+        project=reference_project(),
+        results_open="Markers",
+        results_marker=MARKERS[1],
+    )
+    assert app.session_state["results_tabs"] == "Markers"
+    assert f"**{MARKERS[1]}: allele frequencies**" in texts(app)
+    # A tab or a marker that is gone is no problem.
+    app = open_page(
+        "results",
+        project=reference_project(),
+        results_open="Shared peaks",
+        results_marker="gone",
+    )
+    assert not app.exception
+    assert app.session_state["results_tabs"] == "Map and tree"
+
+
+def test_the_table_of_markers_has_the_tests_of_each_population() -> None:
+    counts = count_alleles(reference_project().analysis_calls())
+    names = [f"P{i}" for i in range(len(counts[0].samples))]
+    tests = [HweTest(MARKERS[0], "P0", 20, 0.01, 0.0312), HweTest(MARKERS[0], "P1", 3)]
+    table = marker_table(counts, names, tests)
+    row = table.iloc[0]
+    assert row["", "Marker"] == MARKERS[0]
+    assert [row[HWE, with_symbol(name, names)] for name in names[:2]] == ["0.031", "–"]
+    styles = row_style(row, MARKERS[0], {(MARKERS[0], with_symbol("P0", names))})
+    assert styles.count(ORANGE) == 1 and set(styles) == {ORANGE, CHOSEN}
+    assert ("", "FST") in table
+    assert ("", "FST") not in marker_table(counts, ["P0"], [])
+
+
+def test_distances_between_populations_in_words_and_colors() -> None:
+    names = ["A", "B", "C"]
+    matrix = np.array([[0, 0.2, 0.4], [0.2, 0, np.inf], [0.4, np.inf, 0]])
+    assert closest_and_furthest(matrix, names).endswith(
+        "A and B are the closest, A and C the furthest apart."
+    )
+    assert not closest_and_furthest(matrix[:2, :2], names[:2])
+    table = distance_table(matrix, names)
+    texts_of: Any = table
+    assert texts_of.data.to_numpy().tolist() == [
+        ["", "", ""],
+        ["0.200", "", ""],
+        ["0.400", "–", ""],
+    ]
+    assert "0.40)" in table.to_html() and "0.20)" in table.to_html()
+    distance_table(np.zeros((2, 2)), names[:2]).to_html()  # nothing to divide by

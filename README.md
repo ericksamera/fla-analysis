@@ -76,6 +76,7 @@ are in the marker table and the sample list, which the project keeps for the nex
 | The example on the start page                     | `fla_pipeline/example.py`           |
 | A project: calling, renaming, saving, loading     | `fla_pipeline/project.py`           |
 | The parts of the Markers page                     | `marker_suggest.py`, `bins.py`      |
+| The tabs of the Results page                      | `results.py`, `*_results.py`        |
 | A screen                                          | `interface/pages/`                  |
 | The trace viewer: its toolbar and shortcuts       | `interface/viewer/viewer.js`        |
 | What the trace viewer draws                       | `interface/viewer/drawing.js`       |
