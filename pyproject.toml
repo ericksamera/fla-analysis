@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 dynamic = ["version"]
 # What the analysis code needs. After changing any list here, rebuild the locked
-# requirements files with the commands in the README.
+# requirements files with the commands in CONTRIBUTING.md.
 dependencies = [
     "biopython",
     "numpy",
