@@ -73,6 +73,12 @@ def test_the_citation_file_has_the_current_version() -> None:
     assert f"date-released: {RELEASED}\n" in text
     assert "family-names: Samera" in text and "given-names: Gennerick J." in text
     assert FLARE.authors == ("Samera, G. J.",)
+    assert f"\ndoi: {FLARE.doi}\n" in text
+
+
+def test_the_readme_cites_the_current_version() -> None:
+    text = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    assert FLARE.text in " ".join(text.replace("\n> ", " ").split())
 
 
 def test_the_page_cites_only_what_it_shows() -> None:

@@ -3,7 +3,7 @@
 The first number goes up when the same files can give different genotypes. Projects saved by
 an older version then ask to be called again. Reviews are kept.
 
-## 3.0.0 (2026-12-26)
+## 3.0.0 (2026-12-27)
 
 Genotypes can differ from 2.1.0:
 

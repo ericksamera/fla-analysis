@@ -1,8 +1,15 @@
 # FLAre: fragment length analysis reporter for microsatellites
 
+[![Checks](https://img.shields.io/github/actions/workflow/status/ericksamera/fla-analysis/checks.yml?branch=main&label=checks)](https://github.com/ericksamera/fla-analysis/actions/workflows/checks.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25683676.svg)](https://doi.org/10.5281/zenodo.25683676)
+[![Python 3.11 or newer](https://img.shields.io/badge/python-%3E%3D%203.11-blue)](https://www.python.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+
 FLAre turns `.fsa` files from a fragment analysis run into microsatellite genotypes, and shows
 you which ones need a second look. Then it compares your samples and populations. It runs in
 your browser, and there is no code to write.
+
+**[Try it online](https://fla-analysis.streamlit.app)**, with nothing to install.
 
 ![A trace in FLAre, with the markers above its peaks and a table of peaks below](docs/traces.png)
 
@@ -40,7 +47,8 @@ method.
 
 ## Get started
 
-You need Python 3.11 or newer.
+Use it [online](https://fla-analysis.streamlit.app), or run it on your own computer. For that you
+need Python 3.11 or newer.
 
 ```bash
 git clone https://github.com/ericksamera/fla-analysis.git
@@ -77,8 +85,12 @@ look through the doubtful ones yourself before you use the results.
 
 ## Citing FLAre
 
-Use **Cite this repository** on GitHub, or see [CITATION.cff](CITATION.cff). What changed in each
-version is in the [list of changes](CHANGELOG.md).
+> Samera, G. J. (2026). FLAre: fragment length analysis reporter for microsatellites (version 3.0.0).
+> Computer software, Zenodo. https://doi.org/10.5281/zenodo.25683676
+
+Say which version you used. This DOI is for all of them, and Zenodo lists one for each. **Cite** in
+the app gives you this together with the papers behind your results. What changed in each version is
+in the [list of changes](CHANGELOG.md).
 
 ## Working on the code
 

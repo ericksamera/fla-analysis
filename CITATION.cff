@@ -3,7 +3,8 @@ message: If you use FLAre in your research, please cite it.
 title: "FLAre: fragment length analysis reporter for microsatellites"
 type: software
 version: 3.0.0
-date-released: 2026-12-26
+date-released: 2026-12-27
+doi: 10.5281/zenodo.25683676
 license: MIT
 repository-code: https://github.com/ericksamera/fla-analysis
 authors:

@@ -9,8 +9,6 @@ from dataclasses import dataclass
 
 from fla_pipeline.config.version import __VERSION__, RELEASED
 
-HOME = "https://github.com/ericksamera/fla-analysis"
-
 
 @dataclass(frozen=True)
 class Reference:
@@ -26,8 +24,6 @@ class Reference:
 
     @property
     def link(self) -> str:
-        if self.kind == "software":
-            return HOME
         return f"https://doi.org/{self.doi}" if self.doi else ""
 
     @property
@@ -65,7 +61,8 @@ FLARE = Reference(
     ("Samera, G. J.",),
     int(RELEASED[:4]),
     f"FLAre: fragment length analysis reporter for microsatellites (version {__VERSION__})",
-    "Computer software",
+    "Computer software, Zenodo",
+    doi="10.5281/zenodo.25683676",  # of all versions, so it stays the same
     kind="software",
 )
 BRUVO = Reference(

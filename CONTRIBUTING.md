@@ -25,9 +25,13 @@ uv pip compile pyproject.toml --universal --upgrade --extra app --extra dev -o r
 
 ## Releasing a version
 
-1. Change the version and date in `CITATION.cff` and `fla_pipeline/config/version.py`.
+1. Change the version and date in `CITATION.cff` and `fla_pipeline/config/version.py`, and the
+   version in the README's citation.
 2. Say what changed in `CHANGELOG.md`.
 3. Once the checks on GitHub are green, make a release there, with a tag such as `v3.0.0`.
+
+Zenodo then keeps a copy and gives it a DOI. The one in our files is for all versions, so it stays
+the same.
 
 ## Hosting it on Streamlit Community Cloud
 
