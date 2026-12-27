@@ -69,10 +69,10 @@ def test_diversity_matches_hierfstat() -> None:
     np.testing.assert_allclose(
         table["Allelic richness"],
         [
-            3,
-            3,
-            np.mean([2.9090909, 2.9797980, 2.8]),
-            np.mean([3.6, 3, 2.9555556]),
+            3.0,
+            3.0,
+            float(np.mean([2.9090909, 2.9797980, 2.8])),
+            float(np.mean([3.6, 3, 2.9555556])),
         ],
         atol=1e-7,
     )
