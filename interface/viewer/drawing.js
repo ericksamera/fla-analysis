@@ -22,7 +22,6 @@ Object.assign(Viewer.prototype, {
     else this.placePeakButtons();
   },
 
-  /** Everything in the trace area, also used for the exported figure. */
   paint(ctx, width, height) {
     const { trace, call, minHeight } = this.data;
     const font = getComputedStyle(this.root).fontFamily;
@@ -61,7 +60,7 @@ Object.assign(Viewer.prototype, {
       ctx.fillStyle = text;
       ctx.fillRect(0, 0, toX(call.low), base);
       ctx.fillRect(toX(call.high), 0, width, base);
-      ctx.globalAlpha = 0.14;
+      ctx.globalAlpha = 0.08;
       ctx.strokeStyle = text;
       ctx.lineWidth = 1;
       for (const bin of call.bins) {
@@ -109,7 +108,7 @@ Object.assign(Viewer.prototype, {
       return ((base - 1 - px) / room) * top;
     }
     for (let h = step; toY(h) > this.roof + 18; h += step) {
-      ctx.globalAlpha = 0.1;
+      ctx.globalAlpha = 0.07;
       ctx.fillStyle = text;
       ctx.fillRect(0, Math.round(toY(h)), width, 1);
       ctx.globalAlpha = 0.7;
@@ -126,6 +125,11 @@ Object.assign(Viewer.prototype, {
     ctx.globalAlpha = 1;
 
     ctx.lineJoin = "round";
+    if (this.calling) {
+      ctx.fillStyle = this.dye(call.dye);
+      for (const { size } of this.pickedPeaks())
+        this.fillPeak(ctx, trace.x, trace.y[call.dye] || [], size, toX, toY);
+    }
     for (const dye of this.shownDyes()) {
       if (!trace.y[dye]) continue;
       const faint = this.calling && dye !== call.dye;
@@ -141,6 +145,13 @@ Object.assign(Viewer.prototype, {
     else this.paintLabels(ctx, toX, toY, font);
     ctx.restore();
     this.paintAxis(ctx, width, base, toX, font);
+  },
+
+  /** The candidates that are chosen as alleles. */
+  pickedPeaks() {
+    return this.data.call.candidates.filter((candidate) =>
+      this.picks.includes(candidate.allele),
+    );
   },
 
   /** Dots to choose from. Peaks taller than the view stay at its top edge. */
@@ -167,10 +178,8 @@ Object.assign(Viewer.prototype, {
   },
 
   /** Sizes above the peaks, tallest first, leaving out those that would overlap. */
-  paintLabels(ctx, toX, toY, font) {
-    const boxes = [];
-    ctx.font = `600 13px ${font}`;
-    ctx.textAlign = "center";
+  labeledPeaks(toX, toY, widthOf, roof) {
+    const found = [];
     const peaks = this.data.peaks
       .filter(
         (p) =>
@@ -181,22 +190,41 @@ Object.assign(Viewer.prototype, {
       .sort((a, b) => b.height - a.height);
     for (const peak of peaks) {
       const label = peak.size.toFixed(1);
-      const half = ctx.measureText(label).width / 2 + 3;
+      const half = widthOf(label) / 2 + 3;
       const x = toX(peak.size);
-      const y = Math.max(toY(peak.height) - 6, this.roof + 14);
-      const free = boxes.every(
-        (b) =>
-          x + half < b.left ||
-          x - half > b.right ||
-          y < b.y - 14 ||
-          y > b.y + 14,
+      const y = Math.max(toY(peak.height) - 6, roof);
+      const free = found.every(
+        (other) =>
+          Math.abs(x - other.x) > half + other.half ||
+          Math.abs(y - other.y) > 14,
       );
-      if (!free) continue;
-      boxes.push({ left: x - half, right: x + half, y });
+      if (free) found.push({ label, x, y, half, dye: peak.dye });
+    }
+    return found;
+  },
+
+  paintLabels(ctx, toX, toY, font) {
+    ctx.font = `600 13px ${font}`;
+    ctx.textAlign = "center";
+    const widthOf = (text) => ctx.measureText(text).width;
+    for (const peak of this.labeledPeaks(toX, toY, widthOf, this.roof + 14)) {
       ctx.fillStyle = this.dye(peak.dye);
-      ctx.fillText(label, x, y);
+      ctx.fillText(peak.label, peak.x, peak.y);
     }
     ctx.textAlign = "start";
+  },
+
+  /** Where names go under the trace: at the bins, or else at round sizes. */
+  axisMarks(toX, most) {
+    const { call } = this.data;
+    if (this.calling && call.bins.length)
+      return call.bins.map((bin) => [toX(bin.x), String(bin.name)]);
+    const [from, to] = this.view;
+    const step = niceStep(to - from, most);
+    const marks = [];
+    for (let s = Math.ceil(from / step) * step; s <= to; s += step)
+      marks.push([toX(s), String(Number(s.toFixed(2)))]);
+    return marks;
   },
 
   paintAxis(ctx, width, base, toX, font) {
@@ -209,21 +237,8 @@ Object.assign(Viewer.prototype, {
     ctx.globalAlpha = 0.8;
     ctx.font = `13px ${font}`;
     ctx.textAlign = "center";
-    const marks = [];
-    if (this.calling && call.bins.length) {
-      for (const bin of call.bins) marks.push([toX(bin.x), String(bin.name)]);
-    } else {
-      const step = niceStep(this.view[1] - this.view[0], width / 90);
-      for (
-        let s = Math.ceil(this.view[0] / step) * step;
-        s <= this.view[1];
-        s += step
-      ) {
-        marks.push([toX(s), String(Number(s.toFixed(2)))]);
-      }
-    }
     let free = 0;
-    for (const [x, label] of marks) {
+    for (const [x, label] of this.axisMarks(toX, width / 90)) {
       const half = ctx.measureText(label).width / 2;
       if (x - half < free || x + half > width) continue;
       ctx.fillText(label, x, base + 17);
@@ -315,7 +330,7 @@ Object.assign(Viewer.prototype, {
       const toX = (size) =>
         ((size - this.view[0]) / (this.view[1] - this.view[0])) * width;
       ctx.fillStyle = this.ink();
-      ctx.globalAlpha = 0.12;
+      ctx.globalAlpha = 0.08;
       for (const bin of this.data.call.bins)
         ctx.fillRect(Math.round(toX(bin.x)), 0, 1, height);
       ctx.globalAlpha = 0.9;
@@ -323,6 +338,10 @@ Object.assign(Viewer.prototype, {
       ctx.lineWidth = 1.25;
       const top = Math.max(100, other.top || Math.max(...other.y));
       const toY = (signal) => height - 3 - (signal / top) * (height - 14);
+      ctx.fillStyle = ctx.strokeStyle;
+      for (const { name, x } of this.data.call.bins)
+        if (other.alleles.includes(name))
+          this.fillPeak(ctx, other.x, other.y, x, toX, toY);
       this.drawLine(ctx, other.x, other.y, toX, toY, ...this.view, width);
     });
   },

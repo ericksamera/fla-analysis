@@ -16,6 +16,7 @@ from fla_pipeline.repeats import (
     role_text,
 )
 from fla_pipeline.review import needs_review
+from interface.colors import dark_mode
 from interface.plotting.compare_plot import plot_compared
 from interface.session import (
     note_change,
@@ -107,7 +108,9 @@ def compare_traces(repeat: Comparison) -> None:
             f"{genotype_text(result.alleles) if result else 'not called'}"
         )
     st.plotly_chart(
-        plot_compared([samples[s] for s in pair], titles, marker, project().config),
+        plot_compared(
+            [samples[s] for s in pair], titles, marker, project().config, dark_mode()
+        ),
         config={"displayModeBar": False},
         key=f"compared_{repeat.sample_id}_{name}",
     )
@@ -300,7 +303,7 @@ def colored(rows: list[dict[str, str]], *fine: str) -> object:
 
 
 def left_out_text() -> str:
-    """Which samples no result counts, or nothing."""
+    """How many samples no result counts, such as "1 repeat, 1 blank"."""
     samples = project().samples
     counts: dict[str, int] = {}
     for sample_id, sample in samples.items():
@@ -308,7 +311,5 @@ def left_out_text() -> str:
         if role:
             name = sample.kind.lower() if role == sample.kind else "repeat"
             counts[name] = counts.get(name, 0) + 1
-    if not counts:
-        return ""
     parts = [f"{n} {name}{'' if n == 1 else 's'}" for name, n in counts.items()]
-    return f" Left out: {', '.join(parts)}."
+    return ", ".join(parts)

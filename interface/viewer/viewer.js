@@ -6,7 +6,7 @@
 //
 // component.py joins several files into one module. shared.js comes first, with the
 // helpers and `Screen`. The files after this one add methods to `Viewer`: drawing.js,
-// panels.js, selection.js, export.js, samples.js and standard.js.
+// figure.js, panels.js, selection.js, export.js, samples.js and standard.js.
 
 const PREFS_KEY = "flare.viewer";
 const LANE = 18; // px per row of marker bars
@@ -73,7 +73,10 @@ const TEMPLATE = `
     <input type="text" inputmode="decimal" class="fl-size" placeholder="Go to size (bp)" aria-label="Go to a size in bp">
     <span class="fl-spacer"></span>
     <span class="fl-dyes" style="display: contents"></span>
-    <button type="button" class="fl-btn" data-do="exportFigure" title="Save what the trace shows as a PNG">Export figure</button>
+    <span class="fl-anchor">
+      <button type="button" class="fl-btn fl-export" aria-haspopup="menu" title="Save what the trace shows, dark on white">Export figure</button>
+      <div class="fl-menu fl-save" role="menu" hidden></div>
+    </span>
     <button type="button" class="fl-btn" data-do="toggleKeys" aria-expanded="false">Shortcuts</button>
   </div>
   <div class="fl-keys" hidden><dl></dl></div>
@@ -134,7 +137,9 @@ class Viewer extends Screen {
       bottom: $(".fl-bottom"),
       tabs: $(".fl-tabs"),
       panel: $(".fl-panel"),
-      menu: $(".fl-menu"),
+      export: $(".fl-export"),
+      saveMenu: $(".fl-save"),
+      menu: $(".fl-menu:not(.fl-save)"),
       form: $(".fl-form"),
     };
     this.gain = 1;
@@ -329,6 +334,7 @@ class Viewer extends Screen {
     el.views.hidden = !this.data.hasGallery;
     el.place.textContent = sample.place;
     el.marker.hidden = !trace;
+    el.export.hidden = !trace;
     el.marker.replaceChildren(
       make("option", { value: "" }, "Whole trace"),
       ...markers.map((m) =>
@@ -669,6 +675,7 @@ class Viewer extends Screen {
       this.goToSize(el.size.value);
       el.size.value = "";
     });
+    this.stops.push(figureMenu(el.export, el.saveMenu, () => this.figure()));
     this.bindSamples();
     this.bindLabels();
     this.listen(el.gain, "input", () => {

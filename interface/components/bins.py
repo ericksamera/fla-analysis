@@ -5,6 +5,7 @@ import streamlit as st
 
 from fla_pipeline.analysis.alleles import allele_summary, marker_peaks
 from fla_pipeline.config import Ladder, MarkerConfig
+from interface.colors import dark_mode
 from interface.plotting.bin_plot import make_bin_figure
 from interface.session import (
     marker_changed,
@@ -68,7 +69,7 @@ def bins_section(marker: MarkerConfig) -> None:
         return
     plot_key = f"bin_plot_{marker.marker_uid}"
     st.plotly_chart(
-        make_bin_figure(peaks, marker, project().config),
+        make_bin_figure(peaks, marker, project().config, dark_mode()),
         key=plot_key,
         on_select=lambda: open_clicked(plot_key, marker.marker),
         selection_mode="points",

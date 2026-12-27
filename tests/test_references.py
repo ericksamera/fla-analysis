@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 from typing import get_args
+from unittest.mock import patch
 
 from helpers import button, open_page
 from test_results import pick, reference_project
@@ -21,6 +22,7 @@ from fla_pipeline.references import (
     as_bibtex,
     reference_list,
 )
+from interface.components import cite
 
 EVERY = [*METHODS.values(), *PROGRAMS.values()]
 
@@ -39,7 +41,7 @@ def test_references_are_complete_and_unique() -> None:
     references = reference_list(EVERY)
     assert FLARE in references
     papers = [r for r in references if r is not FLARE]
-    assert len({r.key for r in papers}) == len(papers) == 20
+    assert len({r.key for r in papers}) == len(papers) == 21
     for paper in papers:
         assert paper.authors and paper.source and 1900 < paper.year < 2100
         assert all(re.fullmatch(r"[^,]+, ([A-Z]\. ?)+", a) for a in paper.authors)
@@ -55,7 +57,7 @@ def test_references_are_complete_and_unique() -> None:
 
 def test_bibtex_has_every_entry_closed() -> None:
     text = as_bibtex(reference_list(EVERY))
-    assert text.count("@") == 21 and text.count("{") == text.count("}")
+    assert text.count("@") == 22 and text.count("{") == text.count("}")
     assert "pages = {1358--1370}" in text
     assert "publisher = {Columbia University Press}" in text
 
@@ -76,10 +78,13 @@ def test_the_citation_file_has_the_current_version() -> None:
 def test_the_page_cites_only_what_it_shows() -> None:
     app = open_page("results", project=reference_project())
 
-    def cited() -> str:
-        button(app, "Cite").click().run()
+    def cited(everything: bool = False) -> str:
+        with patch.object(cite, "_references") as shown:
+            button(app, "Cite").click().run()
+            if everything:
+                next(t for t in app.toggle if "Every" in t.label).set_value(True).run()
         assert not app.exception
-        return app.code[0].value
+        return shown.call_args.kwargs["data"]["list"]
 
     text = cited()
     assert "Bruvo" in text and "Gower" in text and "Guo" in text
@@ -91,3 +96,24 @@ def test_the_page_cites_only_what_it_shows() -> None:
     text = cited()
     assert "Tateno" in text and "Saitou" in text
     assert "Bruvo" not in text and "Gower" not in text
+    text = cited(everything=True)
+    assert "Bruvo" in text and "Pritchard" in text
+
+
+def test_methods_are_grouped_beside_their_papers() -> None:
+    data = cite.citations({"bruvo", "map", "richness", "fst"})
+    assert [group["title"] for group in data["groups"]] == [
+        "",
+        "Map and tree",
+        "Diversity",
+        "Tests and differences",
+    ]
+    (richness,) = data["groups"][2]["methods"]
+    assert [r["short"] for r in richness["references"]] == [
+        "Hurlbert 1971",
+        "El Mousadik & Petit 1996",
+    ]
+    for reference in richness["references"]:
+        assert reference["italic"] in reference["text"]
+        assert reference["text"].endswith(reference["link"])
+    assert "Bowcock" not in data["bibtex"] and "Samera" in data["list"]

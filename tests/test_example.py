@@ -38,7 +38,7 @@ def test_it_opens_from_the_start_page_and_says_that_it_is_made_up() -> None:
     app = AppTest.from_file(APP, default_timeout=60).run()
     button(app, "Try an example").click().run()
     assert not app.exception
-    assert "made up" in app.warning[0].value
+    assert "Made-up samples" in app.caption[0].value and not app.warning
     assert len(project_in(app).samples) == 42
     assert "unsaved_changes" not in app.session_state
     for page in ("samples", "markers", "results"):
@@ -46,6 +46,9 @@ def test_it_opens_from_the_start_page_and_says_that_it_is_made_up() -> None:
         assert not app.exception
     results = results_of(project_in(app).samples[example.FAR_ALLELE])
     assert review.call_status(results["Ex01"]) == review.CHECK
+
+    button(app, "Remove them").click().run()
+    assert not app.exception and not project_in(app).samples
 
 
 def test_roles_are_only_shown_if_a_listed_sample_has_one() -> None:

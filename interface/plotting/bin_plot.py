@@ -4,14 +4,17 @@ import plotly.graph_objects as go
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
 from fla_pipeline.review import CHECK, FAILED
-from interface.colors import DYES, TO_CHECK
+from interface.colors import TO_CHECK, dye_color
 
 MOST_BIN_LABELS = 24
 UNCALLED = "rgba(128, 128, 128, 0.5)"
 
 
 def make_bin_figure(
-    peaks: pd.DataFrame, marker: MarkerConfig, config: GlobalConfig
+    peaks: pd.DataFrame,
+    marker: MarkerConfig,
+    config: GlobalConfig,
+    dark: bool = False,
 ) -> go.Figure:
     """Each dot is one peak in one sample. Dots carry their sample as customdata."""
     waiting = peaks["status"].isin([CHECK, FAILED])
@@ -20,7 +23,7 @@ def make_bin_figure(
         "To check": peaks["called"] & waiting,
         "Not called": ~peaks["called"],
     }
-    color = DYES.get(marker.channel) or "#808495"
+    color = dye_color(marker.channel, dark)
     groups = {
         "Called": dict(color=color, size=10, symbol="circle"),
         "To check": dict(color=TO_CHECK, size=10, symbol="diamond"),

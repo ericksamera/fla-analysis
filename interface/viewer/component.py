@@ -15,17 +15,20 @@ from interface.viewer.actions import handle
 _HERE = Path(__file__).parent
 
 
-def _joined(*names: str) -> str:
+def joined(*names: str) -> str:
+    """Files of this folder as one."""
     return "\n".join((_HERE / name).read_text(encoding="utf-8") for name in names)
 
 
 _viewer = st.components.v2.component(
     "flare_trace_viewer",
-    css=_joined("viewer.css"),
-    js=_joined(
+    css=joined("viewer.css"),
+    js=joined(
         "shared.js",
+        "save.js",
         "viewer.js",
         "drawing.js",
+        "figure.js",
         "panels.js",
         "selection.js",
         "export.js",
@@ -36,8 +39,8 @@ _viewer = st.components.v2.component(
 )
 _gallery = st.components.v2.component(
     "flare_gallery",
-    css=_joined("viewer.css", "gallery.css"),
-    js=_joined("shared.js", "gallery.js"),
+    css=joined("viewer.css", "gallery.css"),
+    js=joined("shared.js", "gallery.js"),
     isolate_styles=False,
 )
 

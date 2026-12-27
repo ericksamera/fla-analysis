@@ -31,6 +31,11 @@ class Reference:
         return f"https://doi.org/{self.doi}" if self.doi else ""
 
     @property
+    def in_italics(self) -> str:
+        """The part of `text` that is usually in italics."""
+        return {"article": self.source, "book": self.title}.get(self.kind, "")
+
+    @property
     def text(self) -> str:
         """For a reference list."""
         names = list(self.authors)
@@ -52,6 +57,7 @@ class Reference:
 class Method:
     name: str  # as in the app
     references: tuple[Reference, ...]
+    group: str = ""  # the part of the results it belongs to
 
 
 FLARE = Reference(
@@ -276,6 +282,21 @@ KALINOWSKI = Reference(
     pages="991-995",
     doi="10.1007/s10592-006-9134-9",
 )
+WAITS = Reference(
+    "waits2001",
+    (
+        "Waits, L. P.",
+        "Luikart, G.",
+        "Taberlet, P.",
+    ),
+    2001,
+    "Estimating the probability of identity among genotypes in natural "
+    "populations: cautions and guidelines",
+    "Molecular Ecology",
+    volume="10",
+    pages="249-256",
+    doi="10.1046/j.1365-294X.2001.01185.x",
+)
 GENALEX = Reference(
     "peakall2012",
     (
@@ -317,22 +338,26 @@ STRUCTURE = Reference(
 )
 
 # By the names that settings use for them, where they have one.
+GROUPS = MAP, DIVERSITY, TESTS = "Map and tree", "Diversity", "Tests and differences"
 METHODS: dict[str, Method] = {
-    "bruvo": Method("Bruvo distance between samples", (BRUVO,)),
-    "shared_alleles": Method("Shared alleles between samples", (BOWCOCK,)),
-    "nei_1983": Method("Nei (1983) distance between populations", (NEI_1983,)),
-    "nei_1972": Method("Nei (1972) distance between populations", (NEI_1972,)),
-    "fst": Method("FST between populations", (WEIR,)),
-    "shared_peaks": Method("Samples by shared peaks (Jaccard)", (JACCARD,)),
-    "map": Method("Map of distances (principal coordinates)", (GOWER,)),
-    "nj": Method("Neighbor joining tree", (SAITOU,)),
-    "upgma": Method("UPGMA tree", (SOKAL,)),
-    "support": Method("Branch support by resampling markers", (FELSENSTEIN,)),
-    "expected": Method("Expected heterozygosity and FIS", (NEI_1987,)),
-    "richness": Method("Allelic richness (rarefaction)", (HURLBERT, MOUSADIK)),
-    "hwe": Method("Hardy-Weinberg exact test", (GUO,)),
-    "holm": Method("Correction for the number of tests", (HOLM,)),
-    "marker_check": Method("Marker check", (OOSTERHOUT, KALINOWSKI)),
+    "bruvo": Method("Bruvo distance between samples", (BRUVO,), MAP),
+    "shared_alleles": Method("Shared alleles between samples", (BOWCOCK,), MAP),
+    "nei_1983": Method("Nei (1983) distance between populations", (NEI_1983,), MAP),
+    "nei_1972": Method("Nei (1972) distance between populations", (NEI_1972,), MAP),
+    "fst": Method("FST between populations", (WEIR,), TESTS),
+    "shared_peaks": Method("Samples by shared peaks (Jaccard)", (JACCARD,), MAP),
+    "map": Method("Map of distances (principal coordinates)", (GOWER,), MAP),
+    "nj": Method("Neighbor joining tree", (SAITOU,), MAP),
+    "upgma": Method("UPGMA tree", (SOKAL,), MAP),
+    "support": Method("Branch support by resampling markers", (FELSENSTEIN,), MAP),
+    "expected": Method("Expected heterozygosity and FIS", (NEI_1987,), DIVERSITY),
+    "richness": Method(
+        "Allelic richness (rarefaction)", (HURLBERT, MOUSADIK), DIVERSITY
+    ),
+    "hwe": Method("Hardy-Weinberg exact test", (GUO,), TESTS),
+    "holm": Method("Correction for the number of tests", (HOLM,), TESTS),
+    "marker_check": Method("Marker check", (OOSTERHOUT, KALINOWSKI), TESTS),
+    "matches": Method("Matches by chance", (WAITS,), TESTS),
 }
 # Files for these can be exported. They only need citing by those who use them.
 PROGRAMS: dict[str, Method] = {

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from fla_pipeline.config import MARKER_LIST
 from fla_pipeline.config.checks import explain, marker_warnings
 from fla_pipeline.core.fsa_loader import load_fsa
+from fla_pipeline.example import EXAMPLE
 from fla_pipeline.export import EXPORTERS
 from fla_pipeline.export.tables import peak_table, review_table
 from fla_pipeline.pipeline import new_sample
@@ -315,11 +316,28 @@ def clear_dialog() -> None:
         st.markdown("Some changes are **not saved** yet.")
     with st.container(horizontal=True):
         if st.button("Clear session", type="primary", key="confirm_clear"):
-            forget_autosave()
-            waiting = st.session_state.get(WAITING)  # the browser still has to hear
-            st.session_state.clear()
-            if waiting:
-                st.session_state[WAITING] = waiting
+            clear_session()
             st.rerun()
         if st.button("Cancel"):
+            st.rerun()
+
+
+def clear_session() -> None:
+    forget_autosave()
+    waiting = st.session_state.get(WAITING)  # the browser still has to hear
+    st.session_state.clear()
+    if waiting:
+        st.session_state[WAITING] = waiting
+
+
+def example_note() -> None:
+    """Above every page, as long as the example is open."""
+    if project().name != EXAMPLE:
+        return
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.caption(
+            ":material/info: Made-up samples, to try FLAre with.", width="content"
+        )
+        if st.button("Remove them", type="tertiary"):
+            clear_session()
             st.rerun()

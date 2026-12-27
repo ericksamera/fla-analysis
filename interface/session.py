@@ -3,6 +3,7 @@
 The work itself is one `Project`. The other keys only describe the screen.
 """
 
+import time
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar
 
@@ -109,6 +110,21 @@ def show_gallery(marker: str | None = None) -> None:
     st.session_state["view_gallery"] = marker or ""
 
 
+def compare_traces(sample_ids: Iterable[str], marker: str) -> None:
+    """Go to the gallery with these samples selected, one above the other."""
+    first = project().joined().first
+    wanted = set(sample_ids)
+    files = [
+        sample_id
+        for sample_id, sample in project().samples.items()
+        if first[sample_id] in wanted and marker in (sample.marker_results or {})
+    ]
+    show_gallery(marker)
+    # The gallery selects them once, and not again after every change.
+    st.session_state["gallery_pick"] = {"id": str(time.time_ns()), "samples": files}
+    st.session_state["open_traces"] = True
+
+
 def called_markers() -> list[str]:
     called = {
         name
@@ -163,6 +179,7 @@ def open_project(new: Project) -> None:
         "view_marker",
         "view_standard",
         "view_gallery",
+        "gallery_pick",
         "sizing_draft",
         "roles_dismissed",
     ):
@@ -185,8 +202,11 @@ def set_notices(notices: Iterable[str]) -> None:
 def show_notices() -> None:
     notices = st.session_state.get("notices")
     if notices:
+        one = len(notices) == 1
         with st.container(horizontal=True, vertical_alignment="center"):
-            st.warning("\n".join(f"- {notice}" for notice in notices))
+            st.warning(
+                notices[0] if one else "\n".join(f"- {notice}" for notice in notices)
+            )
             st.button("Dismiss", on_click=st.session_state.pop, args=("notices",))
     _ploidy_notice()
     _outdated_notice()

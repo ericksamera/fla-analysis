@@ -12,6 +12,7 @@ from fla_pipeline.analysis.marker_check import (
 )
 from fla_pipeline.analysis.suspects import suspects
 from fla_pipeline.config import MarkerConfig
+from interface.colors import dark_mode
 from interface.components.cite import shown
 from interface.plotting.compare_plot import plot_compared
 from interface.session import (
@@ -203,6 +204,7 @@ def evidence(check: MarkerCheck, marker: MarkerConfig) -> None:
                     [f"{label}: {genotype}"],
                     marker,
                     project().config,
+                    dark_mode(),
                 )
                 st.plotly_chart(
                     figure,

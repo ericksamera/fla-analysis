@@ -68,6 +68,7 @@ are in the marker table and the sample list, which the project keeps for the nex
 | Distances between samples and populations         | `analysis/distance.py`              |
 | Marker check, and the calls behind its warnings   | `marker_check.py`, `suspects.py`    |
 | Trees and branch support                          | `analysis/tree.py`                  |
+| Samples with the same genotype                    | `matches.py`                        |
 | Which papers to cite for each method              | `fla_pipeline/references.py`        |
 | Diversity, HWE, FST                               | `fla_pipeline/analysis/`            |
 | Tables and export formats                         | `fla_pipeline/export/`              |
@@ -77,6 +78,8 @@ are in the marker table and the sample list, which the project keeps for the nex
 | A screen                                          | `interface/pages/`                  |
 | The trace viewer: its toolbar and shortcuts       | `interface/viewer/viewer.js`        |
 | What the trace viewer draws                       | `interface/viewer/drawing.js`       |
+| Exported figures of traces                        | `interface/viewer/figure.js`        |
+| Exported figures of maps and trees                | `interface/plotting/figure_svg.py`  |
 | The tabs under a trace                            | `interface/viewer/panels.js`        |
 | Selecting a range, and making a marker of it      | `interface/viewer/selection.js`     |
 | The gallery                                       | `gallery.py`, `gallery.js`          |

@@ -6,7 +6,7 @@ from plotly.subplots import make_subplots
 from fla_pipeline.config import GlobalConfig, MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
 from fla_pipeline.models.sample import Sample
-from interface.colors import DYES
+from interface.colors import dye_color
 
 
 def plot_compared(
@@ -14,6 +14,7 @@ def plot_compared(
     titles: list[str],
     marker: MarkerConfig,
     config: GlobalConfig,
+    dark: bool = False,
 ) -> go.Figure:
     low, high = reading_range(marker, config)
     fig = make_subplots(
@@ -31,7 +32,7 @@ def plot_compared(
             x=sizes,
             y=signal,
             mode="lines",
-            line=dict(color=DYES.get(marker.channel) or "#31333f", width=1.5),
+            line=dict(color=dye_color(marker.channel, dark), width=1.5),
             hovertemplate="%{x:.1f} bp, %{y:,.0f}<extra></extra>",
             showlegend=False,
             row=row,
@@ -44,7 +45,11 @@ def plot_compared(
     fig.update_annotations(x=0, xanchor="left", font_size=14)
     if marker.active_ladder:
         for size in marker.active_ladder.bins_between(low, high).values():
-            fig.add_vline(size, line=dict(color="#e6e7ec", width=1), layer="below")
+            fig.add_vline(
+                size,
+                line=dict(color="rgba(128, 128, 128, 0.25)", width=1),
+                layer="below",
+            )
     fig.update_xaxes(showgrid=False, range=[low, high])
     fig.update_xaxes(title="Size (bp)", row=len(samples), col=1)
     fig.update_yaxes(showgrid=False)

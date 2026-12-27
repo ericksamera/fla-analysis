@@ -10,7 +10,6 @@ from interface.session import (
     open_project,
     project,
     review_threshold,
-    set_notices,
     viewed,
     viewed_gallery,
     views_standard,
@@ -49,12 +48,6 @@ STEPS = (
 
 def open_example() -> None:
     open_project(example_project())
-    set_notices(
-        [
-            "These samples are made up, to try FLAre with. Clear removes them, so that "
-            "you can add your own."
-        ]
-    )
 
 
 def splash() -> None:
@@ -104,6 +97,7 @@ def run() -> None:
             gallery_payload(
                 project(), in_gallery, sample_id, review_threshold(), can_undo
             )
+            | {"pick": st.session_state.get("gallery_pick")}
         )
         return
     if views_standard():

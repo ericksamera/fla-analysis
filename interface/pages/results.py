@@ -5,6 +5,7 @@ from typing import Any, TypeVar
 import numpy as np
 import pandas as pd
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from fla_pipeline.analysis.allele_counts import (
     AlleleCounts,
@@ -30,10 +31,12 @@ from interface.components.closeness import (
     map_or_tree,
     named,
     show_closeness,
+    tools_at_right,
     tree_method,
 )
 from interface.components.known_samples import left_out_text
 from interface.components.marker_check import markers_note
+from interface.components.matches import matches_popup
 from interface.session import project, sample_labels, worked_out
 
 SAMPLES, POPULATIONS = "Samples", "Populations"
@@ -89,23 +92,30 @@ def settings() -> None:
             )
 
 
-def used_calls_text(calls: list[Call], used: list[Call]) -> str:
+def used_calls(calls: list[Call], used: list[Call]) -> None:
     """Say which calls every result on this page is based on."""
     called = sum(bool(call.alleles) for call in calls)
     counted = sum(bool(call.alleles) for call in used)
-    text = f"Every result and export uses the same {counted} of {len(calls)} calls."
+    st.caption(f"{counted} of {len(calls)} calls used.", width="content")
+    reasons = []
     if called > counted:
         limit = project().distance_config.min_confidence
-        text += (
-            f" {called - counted} left out because their confidence is below "
-            f"{limit:.2f}; review them to include them."
+        reasons.append(
+            f"{called - counted} with a confidence below {limit:.2f}. Review them to "
+            "include them."
         )
     if len(calls) > called:
-        text += f" {len(calls) - called} have no genotype."
-    text += left_out_text()
-    if project().pools:
-        text += " Files of one sample from different pools count as one sample."
-    return text
+        reasons.append(f"{len(calls) - called} without a genotype.")
+    if samples := left_out_text():
+        reasons.append(f"All calls of {samples}.")
+    if not reasons:
+        return
+    with st.popover("What was left out", type="tertiary"):
+        st.markdown("\n".join(f"- {reason}" for reason in reasons))
+        text = "Every result and export uses the same calls."
+        if project().pools:
+            text += " Files of one sample from different pools count as one sample."
+        st.caption(text)
 
 
 def choose_metric(names: dict[Name, str], current: Name, about: str) -> Name:
@@ -122,7 +132,7 @@ def choose_metric(names: dict[Name, str], current: Name, about: str) -> Name:
     )
 
 
-def closeness_controls(config: DistanceConfig) -> tuple[str, str]:
+def closeness_controls(config: DistanceConfig) -> tuple[str, str, DeltaGenerator]:
     with st.container(horizontal=True, vertical_alignment="bottom"):
         view = map_or_tree("genotypes")
         between = st.segmented_control(
@@ -141,10 +151,13 @@ def closeness_controls(config: DistanceConfig) -> tuple[str, str]:
             config.metric = choose_metric(SAMPLE_METRICS, config.metric, SAMPLE_HELP)
         if view == TREE:
             tree_method("genotypes")
-    return view, between or SAMPLES
+        tools = tools_at_right()
+    return view, between or SAMPLES, tools
 
 
-def closeness_section(calls: list[Call], view: str, between: str) -> None:
+def closeness_section(
+    calls: list[Call], view: str, between: str, tools: DeltaGenerator
+) -> None:
     config = project().distance_config
     if between == POPULATIONS:
         populations = population_names(calls)
@@ -156,12 +169,12 @@ def closeness_section(calls: list[Call], view: str, between: str) -> None:
             return
         shown(config.population_metric)
         distances = population_distances(calls, config.population_metric)
-        show_closeness(distances, view, "populations", of_samples=False)
+        show_closeness(distances, view, "populations", tools, of_samples=False)
         table = distances.matrix
     else:
         shown(config.metric)
         distances = distances_between_samples(calls)
-        show_closeness(distances, view, "samples")
+        show_closeness(distances, view, "samples", tools)
         table = named(distances.matrix, sample_labels(distances.names))
         excluded = {call.marker for call in calls} - set(distances.markers)
         if excluded:
@@ -335,13 +348,14 @@ def shared_peaks_section(calls: list[Call]) -> None:
         view = map_or_tree("peaks")
         if view == TREE:
             tree_method("peaks")
+        tools = tools_at_right()
     # Pairs with nothing to compare are placed at the maximum distance.
     matrix = 1 - shares.fillna(0.0).to_numpy()
     np.fill_diagonal(matrix, 0)
     distances = Distances(list(shares.index), [], lambda weights: matrix)
     left, right = st.columns([3, 2], gap="medium")
     with left:
-        show_closeness(distances, view, "peaks", resample=False)
+        show_closeness(distances, view, "peaks", tools, resample=False)
     with right:
         st.caption(
             "Samples that share more of their peaks are closer together. Peak lists "
@@ -375,15 +389,21 @@ def run() -> None:
                 "No genotypes yet. Select a range in a trace to make a marker first."
             )
         return
-    title, tools = st.columns([4, 3], vertical_alignment="center")
-    title.subheader("Results")
-    with tools, st.container(horizontal=True, horizontal_alignment="right"):
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.subheader("Results", width="content")
+        summary = st.container(
+            horizontal=True, vertical_alignment="center", width="stretch"
+        )
         settings()
         if st.button("Cite", icon=":material/format_quote:"):
             st.session_state["cite"] = True
     markers_note()
     if calls:
-        genotype_results(calls)
+        used = project().analysis_calls()
+        with summary:
+            used_calls(calls, used)
+            matches_popup(used)
+        genotype_results(used)
     if peak_lists:
         shared_peaks_section(peak_lists)
     # Last, when it is known what the page shows.
@@ -391,20 +411,18 @@ def run() -> None:
         cite_dialog()
 
 
-def genotype_results(calls: list[Call]) -> None:
-    used = project().analysis_calls()
-    st.caption(used_calls_text(calls, used))
+def genotype_results(used: list[Call]) -> None:
     counts = count_alleles(used)
     if not counts:
         st.info("No call can be used yet. Review the doubtful ones to include them.")
         return
-    view, between = closeness_controls(project().distance_config)
+    view, between, tools = closeness_controls(project().distance_config)
     if view == TREE:  # needs the whole width
-        closeness_section(used, view, between)
+        closeness_section(used, view, between, tools)
     left, right = st.columns(2, gap="medium")
     with left:
         if view != TREE:
-            closeness_section(used, view, between)
+            closeness_section(used, view, between, tools)
         markers_section(counts, population_names(used))
     with right:
         diversity_section(used)

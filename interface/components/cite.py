@@ -1,14 +1,27 @@
 """What to cite for the results on screen."""
 
+from pathlib import Path
+from typing import Any
+
 import streamlit as st
 
 from fla_pipeline.references import (
     FLARE,
+    GROUPS,
     METHODS,
     PROGRAMS,
     Method,
+    Reference,
     as_bibtex,
     reference_list,
+)
+
+_HERE = Path(__file__).parent
+_references = st.components.v2.component(
+    "flare_references",
+    css=(_HERE / "references.css").read_text(encoding="utf-8"),
+    js=(_HERE / "references.js").read_text(encoding="utf-8"),
+    isolate_styles=False,
 )
 
 
@@ -24,37 +37,48 @@ def start_over() -> None:
 
 @st.dialog("How to cite", width="large")
 def cite_dialog() -> None:
-    everything = st.toggle(
-        "Every method in FLAre", help="Otherwise only those behind the current results"
-    )
-    used = st.session_state.get("methods_shown", {})
-    methods = [m for key, m in METHODS.items() if everything or key in used]
-    st.markdown(f"- **FLAre** · [Samera {FLARE.year}]({FLARE.link})")
-    _list(methods)
-    if everything:
-        st.markdown("**If you use the exported files in**")
-        _list(list(PROGRAMS.values()))
-        methods += PROGRAMS.values()
-    references = reference_list(methods)
-    st.markdown("**Reference list**")
-    st.code("\n\n".join(r.text for r in references), language=None, wrap_lines=True)
     with st.container(horizontal=True, vertical_alignment="center"):
-        st.download_button(
-            "Save for Zotero or EndNote (BibTeX)",
-            as_bibtex(references),
-            file_name="fla_references.bib",
-            mime="application/x-bibtex",
-            icon=":material/download:",
-            on_click="ignore",
-        )
-        st.caption("Journals differ in style, so let your reference manager format it.")
+        st.caption("What is behind the results you have open.")
+        everything = st.toggle("Every method in FLAre")
+    shown_now = set(st.session_state.get("methods_shown", {}))
+    _references(
+        key="references", data=citations(shown_now, everything), width="stretch"
+    )
 
 
-def _list(methods: list[Method]) -> None:
-    lines = []
-    for method in methods:
-        papers = ", ".join(
-            f"[{r.short}]({r.link})" if r.link else r.short for r in method.references
-        )
-        lines.append(f"- {method.name} · {papers}")
-    st.markdown("\n".join(lines))
+def citations(used: set[str], everything: bool = False) -> dict[str, Any]:
+    """Each method with its papers, and all of them as one list and as BibTeX."""
+    groups = {"": [Method("FLAre", (FLARE,))]}
+    for group in GROUPS:
+        found = [m for key, m in METHODS.items() if key in used and m.group == group]
+        if found:
+            groups[group] = found
+    if everything:
+        others = [m for key, m in METHODS.items() if key not in used]
+        if others:
+            groups["Not in these results"] = others
+        groups["If you use the exported files in"] = list(PROGRAMS.values())
+    references = reference_list(m for found in groups.values() for m in found)
+    return {
+        "groups": [
+            {
+                "title": title,
+                "methods": [
+                    {"name": m.name, "references": [_parts(r) for r in m.references]}
+                    for m in found
+                ],
+            }
+            for title, found in groups.items()
+        ],
+        "list": "\n\n".join(r.text for r in references),
+        "bibtex": as_bibtex(references),
+    }
+
+
+def _parts(reference: Reference) -> dict[str, str]:
+    return {
+        "text": reference.text,
+        "link": reference.link,
+        "italic": reference.in_italics,
+        "short": reference.short,
+    }

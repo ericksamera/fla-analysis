@@ -9,19 +9,23 @@ import plotly.graph_objects as go
 from fla_pipeline.analysis.tree import Node
 
 COLORS = ["#2f62d9", "#c96a06", "#23805a", "#a23b9c", "#6b7280", "#c0392b"]
+ON_DARK = ["#7ea2ff", "#f2ae49", "#5bcb93", "#e58be0", "#b3b7c4", "#ff8f88"]
 # So groups never depend on color alone. Five and six repeat together only after 30.
 SYMBOLS = ["circle", "diamond", "square", "triangle-up", "x"]
 LINE = "#858994"
 LEGEND = dict(orientation="h", y=1.0, yanchor="bottom", x=0, title=None)
-ROW = 19  # height of a sample in a tree
+# Height of a sample in a tree, in px. Below the lowest, names would overlap.
+ROW, LOWEST_ROW = 19, 11
+TREE_ROOM = 500  # px for all samples, so that a tree fits on a laptop screen
 MIN_SUPPORT = 50  # percent
 MOST_NAMES = 10
 
 
-def marker_styles(groups: Iterable[str]) -> dict[str, dict]:
+def marker_styles(groups: Iterable[str], dark: bool = False) -> dict[str, dict]:
+    colors = ON_DARK if dark else COLORS
     return {
         group: dict(
-            color=COLORS[i % len(COLORS)], symbol=SYMBOLS[i % len(SYMBOLS)], size=9
+            color=colors[i % len(colors)], symbol=SYMBOLS[i % len(SYMBOLS)], size=9
         )
         for i, group in enumerate(sorted(set(groups)))
     }
@@ -33,6 +37,7 @@ def plot_pcoa(
     groups: dict[str, str],
     explained: Sequence[float],
     show_names: bool = False,
+    dark: bool = False,
 ) -> go.Figure:
     """A point per row of `coords`, whose first two columns are the axes.
 
@@ -45,7 +50,7 @@ def plot_pcoa(
     for name, x, y in zip(coords.index, coords.iloc[:, 0], coords.iloc[:, 1]):
         here = places[round(x, 6), round(y, 6)]
         here.setdefault(groups[name], []).append(name)
-    for group, style in marker_styles(groups.values()).items():
+    for group, style in marker_styles(groups.values(), dark).items():
         spots = {place: here[group] for place, here in places.items() if group in here}
         shared = list(spots.values())
         fig.add_scatter(
@@ -61,8 +66,8 @@ def plot_pcoa(
             marker={
                 **style,
                 "size": [spot_size(len(names)) for names in shared],
-                "opacity": 0.75,
-                "line": {"width": 1, "color": "rgba(255, 255, 255, 0.8)"},
+                "opacity": 0.9 if dark else 0.75,
+                "line": {"width": 1, "color": "#181714" if dark else "#ffffff"},
             },
             showlegend=not show_names,
         )
@@ -93,8 +98,17 @@ def _who(here: dict[str, list[str]], labels: dict[str, str]) -> str:
     return "<br>".join(lines)
 
 
-def plot_tree(tree: Node, labels: dict[str, str], groups: dict[str, str]) -> go.Figure:
-    """The tree from left to right, with a branch's support where it starts."""
+def plot_tree(
+    tree: Node,
+    labels: dict[str, str],
+    groups: dict[str, str],
+    roomy: bool = False,
+    dark: bool = False,
+) -> go.Figure:
+    """The tree from left to right, with a branch's support where it starts.
+
+    Rows get closer together to fit the screen, unless it should be `roomy`.
+    """
     nodes = tree.walk()
     depth, height = {id(tree): 0.0}, {}
     for node in nodes:
@@ -103,6 +117,8 @@ def plot_tree(tree: Node, labels: dict[str, str], groups: dict[str, str]) -> go.
     leaves = [node for node in nodes if not node.children]
     for row, leaf in enumerate(leaves):
         height[id(leaf)] = float(row)
+    space = ROW if roomy else max(LOWEST_ROW, min(ROW, TREE_ROOM / len(leaves)))
+    letters = min(12, round(space * 0.85))
     for node in reversed(nodes):
         if node.children:
             ends = [height[id(child)] for child in node.children]
@@ -124,7 +140,7 @@ def plot_tree(tree: Node, labels: dict[str, str], groups: dict[str, str]) -> go.
         hoverinfo="skip",
         showlegend=False,
     )
-    styles = marker_styles(groups.values())
+    styles = marker_styles(groups.values(), dark)
     for group, style in styles.items():
         found = [leaf for leaf in leaves if groups[leaf.name] == group]
         fig.add_scatter(
@@ -135,7 +151,8 @@ def plot_tree(tree: Node, labels: dict[str, str], groups: dict[str, str]) -> go.
             textposition="middle right",
             customdata=[leaf.name for leaf in found],
             name=group,
-            marker=style,
+            marker=style | {"size": min(9, space * 0.55)},
+            textfont={"size": letters},
             hovertemplate=f"%{{text}}, {group}<extra></extra>",
             cliponaxis=False,
             showlegend=len(styles) < len(leaves),
@@ -152,11 +169,11 @@ def plot_tree(tree: Node, labels: dict[str, str], groups: dict[str, str]) -> go.
             xanchor="right",
             yanchor="bottom",
             xshift=-7 if covered else -1,
-            font=dict(size=12),
+            font=dict(size=letters),
         )
     longest = max(len(labels[leaf.name]) for leaf in leaves)
     fig.update_layout(
-        height=max(300, ROW * len(leaves) + 90),
+        height=max(300, round(space * len(leaves)) + 90),
         margin=dict(t=30, b=40, l=10, r=30 + 8 * min(longest, 40)),
         legend=LEGEND,
         xaxis=dict(title="Distance", rangemode="tozero", showgrid=False),

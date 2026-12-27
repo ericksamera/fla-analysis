@@ -30,7 +30,7 @@ try {
 }
 
 // Kept outside the gallery, so that opening a trace doesn't lose the place.
-const memory = { marker: null, picked: [], scroll: 0 };
+const memory = { marker: null, picked: [], scroll: 0, asked: null };
 
 const TEMPLATE = `
   <div class="fl-toolbar">
@@ -115,6 +115,10 @@ class Gallery extends Screen {
     this.byId = new Map(this.samples.map((s) => [s.id, s]));
     if (memory.marker !== data.marker)
       Object.assign(memory, { marker: data.marker, picked: [], scroll: 0 });
+    // Samples to compare, chosen on another page. Only once: this comes again.
+    const asked = data.pick && data.pick.id !== memory.asked;
+    if (asked)
+      Object.assign(memory, { picked: data.pick.samples, asked: data.pick.id });
     memory.picked = memory.picked.filter((id) => this.byId.has(id));
     const longest = Math.max(0, ...this.samples.map((s) => s.y.length));
     this.x = Array.from(
@@ -126,6 +130,8 @@ class Gallery extends Screen {
     this.renderCompare();
     this.fitWindow();
     this.el.groups.scrollTop = memory.scroll;
+    if (asked)
+      this.tileOf(memory.picked[0])?.scrollIntoView({ block: "nearest" });
     this.draw();
   }
 
@@ -495,6 +501,10 @@ class Gallery extends Screen {
     const toY = (signal) =>
       base - (Math.min(signal, top * 1.03) / top) * (base - roof);
     ctx.lineJoin = "round";
+    ctx.fillStyle = ctx.strokeStyle;
+    for (const { name, x } of this.data.bins)
+      if (sample.alleles.includes(name) && x >= from && x <= to)
+        this.fillPeak(ctx, this.x, sample.y, x, toX, toY);
     this.drawLine(ctx, this.x, sample.y, toX, toY, from, to, width);
   }
 

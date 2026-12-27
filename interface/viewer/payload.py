@@ -356,6 +356,7 @@ def _others(
                 "id": call.sample_id,
                 "name": call.sample_name,
                 "genotype": short_text(call.result),
+                "alleles": call.alleles,
                 # Detected peaks only, so that a spike does not set the scale.
                 "top": max(
                     (

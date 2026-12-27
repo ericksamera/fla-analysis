@@ -17,6 +17,7 @@ from fla_pipeline.models.sample import BLANK, Sample
 from fla_pipeline.models.trace import Trace
 from fla_pipeline.project import Project
 
+EXAMPLE = "Example, made-up samples"  # the project's name
 SIZES = np.arange(30, 520, 0.1)
 PEAK_SD = 0.24  # bp
 NOISE = 20.0
@@ -54,7 +55,7 @@ Genotype = dict[str, list[int]]  # sizes by locus
 def example_project() -> Project:
     random = np.random.default_rng(4)
     usual = {locus.name: random.dirichlet(np.ones(ALLELES)) for locus in LOCI}
-    project = Project(name="Example, made-up samples")
+    project = Project(name=EXAMPLE)
     for population, count in POPULATIONS.items():
         shares = {n: random.dirichlet(0.2 + 6 * share) for n, share in usual.items()}
         for number in range(1, count + 1):

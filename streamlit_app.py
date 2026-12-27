@@ -5,6 +5,7 @@ from interface.components.autosave import autosave
 from interface.components.files import (
     add_files_dialog,
     clear_dialog,
+    example_note,
     export_dialog,
     open_dialog,
     rail_save,
@@ -114,6 +115,7 @@ def main() -> None:
         ):
             rail()
         with st.container():
+            example_note()
             show_notices()
             current_page.run()
     # The start page talks to the browser itself.

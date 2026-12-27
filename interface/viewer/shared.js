@@ -5,6 +5,9 @@
 // Matches the padding that streamlit_app.py leaves under the last element.
 const FILL_GAP = 12;
 const MIN_HEIGHT = 560;
+const PEAK_REACH = 0.6; // bp from an allele's size to look for the top of its peak
+const PEAK_HALF = 1.6; // bp, the most from the top of a peak to its foot
+const PEAK_FILL = 0.22; // opacity of the area under a called peak
 
 // ---- small helpers ------------------------------------------------------------
 
@@ -52,6 +55,31 @@ function niceStep(span, most) {
   const rough = span / most;
   const power = 10 ** Math.floor(Math.log10(rough));
   return power * ([1, 2, 5].find((n) => n * power >= rough) ?? 10);
+}
+
+/**
+ * One peak of a trace, as points from its foot to its foot on the baseline.
+ *
+ * It ends where the signal is nearly gone, or rises again to a neighbor.
+ */
+function peakPoints(x, y, size) {
+  let top = firstAt(x, size - PEAK_REACH);
+  const last = Math.min(firstAt(x, size + PEAK_REACH), y.length - 1);
+  for (let i = top; i <= last; i++) if (y[i] > y[top]) top = i;
+  const foot = (step) => {
+    let lowest = top;
+    for (let i = top; i >= 0 && i < y.length; i += step) {
+      if (Math.abs(x[i] - x[top]) > PEAK_HALF) break;
+      if (y[i] < y[lowest]) lowest = i;
+      if (y[i] > y[lowest] + y[top] * 0.03 || y[i] < y[top] * 0.01) break;
+    }
+    return lowest;
+  };
+  const start = foot(-1);
+  const end = foot(1);
+  const points = [[x[start], 0]];
+  for (let i = start; i <= end; i++) points.push([x[i], Math.max(0, y[i])]);
+  return [...points, [x[end], 0]];
 }
 
 // ---- a part of the page ---------------------------------------------------------
@@ -188,6 +216,18 @@ class Screen {
       }
     }
     ctx.stroke();
+  }
+
+  /** Color the area under a called peak, so that it is seen first. */
+  fillPeak(ctx, x, y, size, toX, toY) {
+    if (!x.length) return;
+    ctx.beginPath();
+    for (const [at, signal] of peakPoints(x, y, size))
+      ctx.lineTo(toX(at), toY(signal));
+    const before = ctx.globalAlpha;
+    ctx.globalAlpha = before * PEAK_FILL;
+    ctx.fill();
+    ctx.globalAlpha = before;
   }
 
   destroy() {
