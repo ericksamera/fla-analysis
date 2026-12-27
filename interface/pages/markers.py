@@ -66,9 +66,11 @@ def edit_marker(marker: MarkerConfig) -> DeltaGenerator:
     Returns the place at the end of the row, for the button that suggests settings.
     """
     uid = marker.marker_uid
-    columns = st.columns(
-        [24, 16, 15, 15, 14, 24, 17, 26], gap="xsmall", vertical_alignment="bottom"
-    )
+    # In a narrow window, streamlit_app.py puts what doesn't fit on a second row.
+    with st.container(key="marker-fields"):
+        columns = st.columns(
+            [24, 16, 15, 15, 14, 24, 17, 26], gap="xsmall", vertical_alignment="bottom"
+        )
     name = columns[0].text_input("Name", marker.marker, key=f"marker_{uid}").strip()
     # Keep an unrecognized imported dye visible, so that it can be corrected.
     dyes = list(dict.fromkeys([*MARKER_DYES, marker.channel]))

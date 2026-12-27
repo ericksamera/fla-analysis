@@ -1,6 +1,6 @@
-// What the trace viewer and the gallery have in common.
+// What the trace viewer, the gallery and the plots have in common.
 //
-// component.py puts this file before viewer.js or gallery.js, as one module.
+// Each component.py puts this file first in its module.
 
 // Matches the padding that streamlit_app.py leaves under the last element.
 const FILL_GAP = 12;

@@ -16,8 +16,8 @@ from fla_pipeline.repeats import (
     role_text,
 )
 from fla_pipeline.review import needs_review
-from interface.colors import dark_mode
-from interface.plotting.compare_plot import plot_compared
+from interface.plotting.compare_plot import traces_payload
+from interface.plotting.component import show_plot
 from interface.session import (
     note_change,
     open_traces,
@@ -100,18 +100,15 @@ def compare_traces(repeat: Comparison) -> None:
     )
     marker = next(m for m in project().markers if m.marker == name)
     pair = [repeat.against, repeat.sample_id]
-    titles = []
+    titles = {}
     for sample_id in pair:
         result = (samples[sample_id].marker_results or {}).get(name)
-        titles.append(
+        titles[sample_id] = (
             f"{labels[sample_id]}: "
             f"{genotype_text(result.alleles) if result else 'not called'}"
         )
-    st.plotly_chart(
-        plot_compared(
-            [samples[s] for s in pair], titles, marker, project().config, dark_mode()
-        ),
-        config={"displayModeBar": False},
+    show_plot(
+        traces_payload(project(), titles, marker),
         key=f"compared_{repeat.sample_id}_{name}",
     )
     with st.container(horizontal=True):

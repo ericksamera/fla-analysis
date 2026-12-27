@@ -14,6 +14,7 @@ from helpers import (
     button,
     make_marker,
     open_page,
+    plots,
     project_in,
     results_of,
     traced_sample,
@@ -146,8 +147,8 @@ def test_polyploid_session_requires_a_supported_choice() -> None:
     assert results_of(project_in(app).samples["s"])["A"].alleles == [100, 100]
 
 
-@pytest.mark.parametrize("count, plots", [(1, 0), (2, 1)])
-def test_analysis_page_handles_few_samples(count: int, plots: int) -> None:
+@pytest.mark.parametrize("count, maps", [(1, 0), (2, 1)])
+def test_analysis_page_handles_few_samples(count: int, maps: int) -> None:
     samples = {
         f"s{i}": Sample(
             f"s{i}",
@@ -158,7 +159,7 @@ def test_analysis_page_handles_few_samples(count: int, plots: int) -> None:
     }
     app = open_page("results", [make_marker()], samples=samples)
     assert not app.exception
-    assert len(app.get("plotly_chart")) == plots
+    assert [plot["kind"] for plot in plots(app)] == ["map"] * maps
     assert any("at least two samples" in i.value for i in app.info) == (count < 2)
 
 
@@ -248,7 +249,8 @@ def test_bins_are_shown_and_can_be_set_by_hand() -> None:
     project = Project(samples, [make_marker(bins=(90, 120))])
     project.call_all()
     app = open_page("markers", project=project)
-    assert len(app.get("plotly_chart")) == 1
+    (plot,) = plots(app)
+    assert plot["kind"] == "bins" and len(plot["samples"]) == 2
     next(s for s in app.selectbox if s.label == "Bins").set_value("Set by hand").run()
     next(n for n in app.number_input if n.label == "Allele name").set_value(200)
     button(app, "Use these bins").click().run()

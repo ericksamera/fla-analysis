@@ -1,7 +1,6 @@
 // Saving files, and figures as PNG or SVG.
 //
-// component.py puts this file after shared.js, for the trace viewer and for the
-// "Export figure" button of the Results page.
+// component.py puts this file after shared.js, for the trace viewer and the plots.
 
 const FIGURE_SCALE = 3; // PNG pixels for each px, about 300 dpi over a page's width
 const FIGURE_KINDS = [

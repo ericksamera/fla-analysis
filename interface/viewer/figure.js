@@ -3,8 +3,6 @@
 // component.py puts this file after viewer.js, as one module. It adds to Viewer.
 
 const FIGURE = { width: 900, height: 380, left: 78, right: 16, bottom: 58 };
-const FIGURE_INK = "#1c1b19";
-const FIGURE_FAINT = "#6b675e";
 const FIGURE_DETAIL = 4; // points for each px, so that an SVG can be enlarged
 
 Object.assign(Viewer.prototype, {
@@ -23,7 +21,7 @@ Object.assign(Viewer.prototype, {
       left + ((size - from) / (to - from)) * (width - left - right);
     const toY = (signal) => base - (signal / top) * (base - roof);
     const color = (dye) =>
-      this.data.dyes.find((d) => d.name === dye)?.color || FIGURE_INK;
+      this.data.dyes.find((d) => d.name === dye)?.color || PAPER.ink;
 
     const lines = [];
     const marks = [];
@@ -154,15 +152,9 @@ Object.assign(Viewer.prototype, {
       : standard
         ? `${sample.name}, ${standard.name}`
         : sample.name;
-    const svg = shape(
-      "svg",
-      {
-        width,
-        height,
-        viewBox: `0 0 ${width} ${height}`,
-        "font-family": "Arial, Helvetica, sans-serif",
-      },
-      shape("rect", { width, height, fill: "#ffffff" }),
+    const svg = wholeFigure(
+      width,
+      height,
       shape("clipPath", { id: "area" }, shape("rect", area)),
       shape("g", { "clip-path": "url(#area)" }, ...lines),
       ...marks,
@@ -170,7 +162,7 @@ Object.assign(Viewer.prototype, {
       label(left, 24, title, { anchor: "start", bold: true, size: 17 }),
     );
     return {
-      svg: new XMLSerializer().serializeToString(svg),
+      svg,
       name: [sample.name, call?.marker, alleles].filter(Boolean).join(" "),
     };
   },
@@ -189,41 +181,3 @@ Object.assign(Viewer.prototype, {
     return points.length ? `M${points.join("L")}` : "";
   },
 });
-
-function shape(tag, attributes, ...children) {
-  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [name, value] of Object.entries(attributes))
-    element.setAttribute(
-      name,
-      typeof value === "number" ? Number(value.toFixed(2)) : value,
-    );
-  element.append(...children);
-  return element;
-}
-
-const rule = (x1, y1, x2, y2) =>
-  shape("line", { x1, y1, x2, y2, stroke: FIGURE_FAINT });
-
-function label(x, y, text, look = {}) {
-  const {
-    anchor = "middle",
-    bold = false,
-    color = FIGURE_INK,
-    size = 14,
-  } = look;
-  return shape(
-    "text",
-    {
-      x,
-      y,
-      fill: color,
-      "text-anchor": anchor,
-      "font-size": size,
-      "font-weight": bold ? 700 : 400,
-    },
-    String(text),
-  );
-}
-
-const pathOf = (points, toX, toY) =>
-  `M${points.map(([x, y]) => `${toX(x).toFixed(2)} ${toY(y).toFixed(1)}`).join("L")}`;

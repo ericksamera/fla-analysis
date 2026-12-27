@@ -12,7 +12,7 @@ import streamlit as st
 from fla_pipeline.config import MarkerConfig
 from fla_pipeline.config.checks import project_warnings
 from fla_pipeline.models import sample
-from fla_pipeline.models.call import genotype_text
+from fla_pipeline.models.call import Call, genotype_text
 from fla_pipeline.project import Project
 from fla_pipeline.review import DEFAULT_REVIEW_THRESHOLD
 
@@ -123,6 +123,17 @@ def compare_traces(sample_ids: Iterable[str], marker: str) -> None:
     # The gallery selects them once, and not again after every change.
     st.session_state["gallery_pick"] = {"id": str(time.time_ns()), "samples": files}
     st.session_state["open_traces"] = True
+
+
+def shared_marker(sample_ids: Iterable[str], calls: Iterable[Call]) -> str:
+    """The first marker that all of these samples, or else one, have an allele for."""
+    wanted = {name: set[str]() for name in sample_ids}
+    for call in calls:
+        if call.alleles and call.sample_id in wanted:
+            wanted[call.sample_id].add(call.marker)
+    found = list(wanted.values())
+    shared = set.intersection(*found) or set.union(*found)
+    return next(m.marker for m in project().markers if m.marker in shared)
 
 
 def called_markers() -> list[str]:

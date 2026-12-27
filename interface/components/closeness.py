@@ -1,13 +1,10 @@
 """How close samples or populations are, as a map or a tree."""
 
-from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
-from streamlit.delta_generator import DeltaGenerator
 
 from fla_pipeline.analysis.distance import Distances, perform_pcoa
 from fla_pipeline.analysis.tree import (
@@ -19,11 +16,23 @@ from fla_pipeline.analysis.tree import (
     newick,
 )
 from fla_pipeline.config.distance_config import TreeMethod
-from interface.colors import dark_mode
+from fla_pipeline.models.call import Call
 from interface.components.cite import shown
-from interface.components.figure import figure_button
-from interface.plotting.population_plots import MIN_SUPPORT, plot_pcoa, plot_tree
-from interface.session import open_traces, project, sample_labels, worked_out
+from interface.plotting.component import show_plot
+from interface.plotting.population_plots import (
+    MIN_SUPPORT,
+    described,
+    map_payload,
+    tree_payload,
+)
+from interface.session import (
+    compare_traces,
+    open_traces,
+    project,
+    sample_labels,
+    shared_marker,
+    worked_out,
+)
 
 MAP, TREE = "Map", "Tree"
 FIT, ROOMY = "Fit to screen", "Roomy"
@@ -77,11 +86,6 @@ def tree_method(key: str) -> str:
     return config.tree_method
 
 
-def tools_at_right() -> DeltaGenerator:
-    """Behind the controls of a map or tree, for the button that saves it."""
-    return st.container(horizontal=True, horizontal_alignment="right", width="stretch")
-
-
 def named(matrix: pd.DataFrame, labels: dict[str, str]) -> pd.DataFrame:
     return matrix.rename(index=labels, columns=labels)
 
@@ -90,24 +94,24 @@ def show_closeness(
     distances: Distances,
     view: str,
     key: str,
-    tools: DeltaGenerator,
-    of_samples: bool = True,
+    calls: list[Call] | None = None,
     resample: bool = True,
 ) -> None:
-    """Draw a map or a tree. Selecting a sample in it opens its traces.
-
-    `tools` is where the button goes that saves it.
-    """
+    """Draw a map or a tree of samples with these calls, or else of populations."""
     names = distances.names
     matrix = distances.matrix
     if view == MAP and len(names) > 1:
         shown("map")
-    if of_samples:
+    if calls:
         labels = sample_labels(names)
         populations = project().joined().populations
         groups = {sid: populations[sid] for sid in names}
+        known = set(names)
+        used = [call for call in calls if call.sample_id in known]
+        about = described(names, labels, groups, used)
     else:
-        labels = groups = {name: name for name in names}
+        labels = {name: name for name in names}
+        about = described(names, labels, labels)
     if not np.isfinite(matrix.to_numpy()).all():
         st.info(
             "Two of the populations have no allele or no marker in common, so this "
@@ -116,25 +120,15 @@ def show_closeness(
         )
         return
     if view == TREE:
-        _show_tree(distances, labels, groups, key, tools, of_samples, resample)
+        _show_tree(distances, labels, about, key, calls, resample)
     elif len(names) < 2:
         st.info("A map needs at least two samples.")
     else:
         coordinates, explained = perform_pcoa(matrix)
-
-        def draw(dark: bool) -> go.Figure:
-            return plot_pcoa(
-                pd.DataFrame(coordinates, index=names),
-                labels,
-                groups,
-                explained.tolist(),
-                show_names=not of_samples,
-                dark=dark,
-            )
-
-        _show_figure(draw, f"map_{key}", tools, of_samples)
-        places = len({(round(x, 6), round(y, 6)) for x, y in coordinates})
-        if of_samples and places < len(names):
+        payload = map_payload(pd.DataFrame(coordinates), explained.tolist(), about)
+        _show(payload, f"map_{key}", calls)
+        places = len(payload["places"])
+        if calls and places < len(names):
             st.caption(
                 f"{len(names)} samples are in {places} places. A larger point holds "
                 "more samples that can't be told apart here."
@@ -144,13 +138,12 @@ def show_closeness(
 def _show_tree(
     distances: Distances,
     labels: dict[str, str],
-    groups: dict[str, str],
+    about: dict[str, Any],
     key: str,
-    tools: DeltaGenerator,
-    of_samples: bool,
+    calls: list[Call] | None,
     resample: bool,
 ) -> None:
-    what = "samples" if of_samples else "populations"
+    what = "samples" if calls else "populations"
     if len(labels) < 3:
         st.info(f"A tree needs at least three {what}.")
         return
@@ -166,11 +159,7 @@ def _show_tree(
     with st.spinner("Building the tree..."):
         tree = worked_out(f"tree_{key}", [*identity, support], work)
     roomy = bool(st.session_state.get("roomy_tree"))
-
-    def draw(dark: bool) -> go.Figure:
-        return plot_tree(tree, labels, groups, roomy, dark)
-
-    _show_figure(draw, f"tree_{key}", tools, of_samples)
+    _show(tree_payload(tree, about, roomy), f"tree_{key}", calls)
     shown(method)
     if support:
         shown("support")
@@ -204,34 +193,10 @@ def _show_tree(
         )
 
 
-def _show_figure(
-    draw: Callable[[bool], go.Figure],
-    key: str,
-    tools: DeltaGenerator,
-    of_samples: bool,
-) -> None:
-    """Show a plot, in the colors of the app. Its export is always dark on white."""
-    figure = draw(dark_mode())
-    # The export button does this better: Plotly would save the app's dark colors.
-    config = {"displaylogo": False, "modeBarButtonsToRemove": ["toImage"]}
-    with tools:
-        figure_button(draw(False), f"fla_{key}")
-    if not of_samples:
-        st.plotly_chart(figure, key=key, config=config)
-        return
-    st.plotly_chart(
-        figure,
-        key=key,
-        config=config,
-        on_select=lambda: open_point(st.session_state[key]),
-        selection_mode="points",
-    )
-    st.caption("Select a sample to see its traces.")
+def _show(payload: dict[str, Any], key: str, calls: list[Call] | None) -> None:
+    """Samples in it can be opened and compared, populations can not."""
 
+    def compare(sample_ids: list[str]) -> None:
+        compare_traces(sample_ids, shared_marker(sample_ids, calls or []))
 
-def open_point(event: Any) -> None:
-    """Show the sample that was selected in a map or tree."""
-    points = event["selection"]["points"]
-    if points:
-        chosen = points[0]["customdata"]
-        open_traces(chosen[0] if isinstance(chosen, list) else chosen)
+    show_plot({**payload, "file": f"fla_{key}"}, key, open_traces, compare)

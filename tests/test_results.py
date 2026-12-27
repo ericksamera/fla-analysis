@@ -16,8 +16,9 @@ from fla_pipeline.models.sample import Sample
 from fla_pipeline.project import Project
 from interface.plotting.population_plots import (
     SYMBOL_TEXT,
+    described,
+    map_payload,
     marker_styles,
-    plot_pcoa,
     with_symbol,
 )
 
@@ -166,11 +167,10 @@ def test_map_shows_variation_and_samples_in_one_place() -> None:
 
     labels = {name: name for name in "abc"}
     coords = pd.DataFrame([[0, 0], [0, 0], [1, 0]], index=list("abc"))
-    figure = plot_pcoa(coords, labels, dict.fromkeys("abc", "North"), [0.4213, 0.1])
-    mixed = plot_pcoa(coords, labels, {"a": "N", "b": "R", "c": "N"}, [0.4, 0.1])
-    assert mixed.data[1].hovertext[0] == "N (1): a<br>R (1): b"
-    assert figure.layout.xaxis.title.text == "Axis 1 (42.1% of the variation)"
-    assert figure.layout.yaxis.title.text == "Axis 2 (10.0% of the variation)"
-    (points,) = figure.data
-    assert list(points.hovertext) == ["North (2): a, b", "North (1): c"]
-    assert points.marker.size[0] > points.marker.size[1]
+    about = described(list("abc"), labels, dict.fromkeys("abc", "North"))
+    plot = map_payload(coords, [0.4213, 0.1], about)
+    assert plot["axes"] == [
+        "Axis 1 (42.1% of the variation)",
+        "Axis 2 (10.0% of the variation)",
+    ]
+    assert [place["samples"] for place in plot["places"]] == [[0, 1], [2]]

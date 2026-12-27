@@ -5,7 +5,6 @@ from typing import Any, TypeVar
 import numpy as np
 import pandas as pd
 import streamlit as st
-from streamlit.delta_generator import DeltaGenerator
 
 from fla_pipeline.analysis.allele_counts import (
     AlleleCounts,
@@ -33,7 +32,6 @@ from interface.components.closeness import (
     map_or_tree,
     named,
     show_closeness,
-    tools_at_right,
     tree_method,
 )
 from interface.components.known_samples import left_out_text
@@ -135,7 +133,7 @@ def choose_metric(names: dict[Name, str], current: Name) -> Name:
     )
 
 
-def closeness_controls(config: DistanceConfig) -> tuple[str, str, DeltaGenerator]:
+def closeness_controls(config: DistanceConfig) -> tuple[str, str]:
     with st.container(horizontal=True, vertical_alignment="center", gap="xsmall"):
         view = map_or_tree("genotypes")
         between = st.segmented_control(
@@ -155,8 +153,7 @@ def closeness_controls(config: DistanceConfig) -> tuple[str, str, DeltaGenerator
             config.metric = choose_metric(SAMPLE_METRICS, config.metric)
         if view == TREE:
             tree_method("genotypes")
-        tools = tools_at_right()
-    return view, between or SAMPLES, tools
+    return view, between or SAMPLES
 
 
 def closeness(calls: list[Call]) -> None:
@@ -164,9 +161,7 @@ def closeness(calls: list[Call]) -> None:
     closeness_section(calls, *closeness_controls(project().distance_config))
 
 
-def closeness_section(
-    calls: list[Call], view: str, between: str, tools: DeltaGenerator
-) -> None:
+def closeness_section(calls: list[Call], view: str, between: str) -> None:
     config = project().distance_config
     if between == POPULATIONS:
         populations = population_names(calls)
@@ -178,12 +173,12 @@ def closeness_section(
             return
         shown(config.population_metric)
         distances = population_distances(calls, config.population_metric)
-        show_closeness(distances, view, "populations", tools, of_samples=False)
+        show_closeness(distances, view, "populations")
         table = distances.matrix
     else:
         shown(config.metric)
         distances = distances_between_samples(calls)
-        show_closeness(distances, view, "samples", tools)
+        show_closeness(distances, view, "samples", calls)
         table = named(distances.matrix, sample_labels(distances.names))
         excluded = {call.marker for call in calls} - set(distances.markers)
         if excluded:
@@ -386,14 +381,13 @@ def shared_peaks_section(calls: list[Call]) -> None:
         view = map_or_tree("peaks")
         if view == TREE:
             tree_method("peaks")
-        tools = tools_at_right()
     # Pairs with nothing to compare are placed at the maximum distance.
     matrix = 1 - shares.fillna(0.0).to_numpy()
     np.fill_diagonal(matrix, 0)
     distances = Distances(list(shares.index), [], lambda weights: matrix)
     left, right = st.columns([3, 2], gap="medium")
     with left:
-        show_closeness(distances, view, "peaks", tools, resample=False)
+        show_closeness(distances, view, "peaks", usable, resample=False)
     with right:
         st.caption(
             "Samples that share more of their peaks are closer together. Peak lists "

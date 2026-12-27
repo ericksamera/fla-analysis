@@ -1,6 +1,8 @@
 """The made-up plate on the start page."""
 
+from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 from helpers import APP, button, open_page, project_in, results_of
 from streamlit.testing.v1 import AppTest
@@ -8,6 +10,9 @@ from streamlit.testing.v1 import AppTest
 from fla_pipeline import example, review
 from fla_pipeline.analysis.allele_counts import count_alleles
 from fla_pipeline.analysis.fst_analysis import fst
+from interface.components.start_picture import ROWS, start_picture
+
+CITATION = (Path(APP).parent / "CITATION.cff").read_text(encoding="utf-8").lower()
 
 
 def test_the_example_has_what_it_is_meant_to_show() -> None:
@@ -67,7 +72,7 @@ def test_roles_are_only_shown_if_a_listed_sample_has_one() -> None:
 def test_one_odd_allele_is_named_but_common_ones_are_a_warning() -> None:
     app = open_page("markers", project=example.example_project())
     table = next(d.value for d in app.dataframe if "Allele" in d.value)
-    assert dict(zip(table["Allele"], table[" "]))[187] == "Between bins"
+    assert dict(zip(table["Allele"], table["Note"]))[187] == "Between bins"
     assert not app.warning
 
     project = example.example_project()
@@ -79,3 +84,25 @@ def test_one_odd_allele_is_named_but_common_ones_are_a_warning() -> None:
     project.call_all()
     app = open_page("markers", project=project)
     assert any("Between the bins" in w.value for w in app.warning)
+
+
+def test_the_start_page_says_what_flare_is() -> None:
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    assert not app.exception
+    assert app.title[0].value == "FLAre"
+    assert app.caption[0].value.lower() in CITATION
+    assert len(app.get("file_uploader")) == 2
+
+
+def test_the_picture_has_a_genotype_for_every_trace() -> None:
+    picture = ElementTree.fromstring(start_picture(dark=False))
+    texts = [
+        "".join(text.itertext()) for text in picture.iter() if text.tag[-4:] == "text"
+    ]
+    for name, alleles in ROWS:
+        assert any(name in text for text in texts)
+        assert ("/".join(map(str, alleles)) or "no call") in texts
+    # Two alleles in most samples, as in the example it is taken from.
+    project = example.example_project()
+    for name, alleles in ROWS:
+        assert results_of(project.samples[name])["Ex01"].alleles == list(alleles)

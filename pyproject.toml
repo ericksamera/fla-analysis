@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fla-analysis"
-description = "Microsatellite genotype calling, review and population analysis"
+description = "Fragment length analysis reporter for microsatellites"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -22,13 +22,13 @@ dependencies = [
 
 [project.optional-dependencies]
 app = [
-    "plotly",
     "streamlit>=1.68",
 ]
 dev = [
     "black",
     "mypy>=1.14",
     "pandas-stubs",
+    "playwright",
     "pytest",
     "ruff",
     "scipy-stubs",
@@ -62,7 +62,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 # These dependencies do not ship complete PEP 561 type information.
 # Do not suppress missing imports: the runtime dependencies must be installed.
-module = ["Bio.*", "plotly.*"]
+module = ["Bio.*"]
 follow_untyped_imports = true
 
 [tool.pytest.ini_options]

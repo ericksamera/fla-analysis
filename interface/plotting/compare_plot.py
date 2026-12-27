@@ -1,57 +1,58 @@
-"""One marker in two samples, one above the other."""
+"""What a comparison of traces is given to draw: one marker in a few samples."""
 
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
+from typing import Any
 
-from fla_pipeline.config import GlobalConfig, MarkerConfig
+import numpy as np
+
+from fla_pipeline.analysis.alleles import peaks_by_allele
+from fla_pipeline.analysis.standouts import where_to_look
+from fla_pipeline.config import MarkerConfig
 from fla_pipeline.core.peak_binner import reading_range
-from fla_pipeline.models.sample import Sample
+from fla_pipeline.project import Project
 from interface.colors import dye_color
 
 
-def plot_compared(
-    samples: list[Sample],
-    titles: list[str],
-    marker: MarkerConfig,
-    config: GlobalConfig,
-    dark: bool = False,
-) -> go.Figure:
-    low, high = reading_range(marker, config)
-    fig = make_subplots(
-        rows=len(samples),
-        cols=1,
-        shared_xaxes=True,
-        vertical_spacing=0.14,
-        subplot_titles=titles,
-    )
-    for row, sample in enumerate(samples, 1):
-        if sample.trace is None:
-            continue
-        sizes, signal = sample.trace.cut(marker.channel, low, high)
-        fig.add_scatter(
-            x=sizes,
-            y=signal,
-            mode="lines",
-            line=dict(color=dye_color(marker.channel, dark), width=1.5),
-            hovertemplate="%{x:.1f} bp, %{y:,.0f}<extra></extra>",
-            showlegend=False,
-            row=row,
-            col=1,
+def traces_payload(
+    project: Project, titles: dict[str, str], marker: MarkerConfig
+) -> dict[str, Any]:
+    """The samples in `titles`, one above the other."""
+    low, high = reading_range(marker, project.config)
+    rows: list[dict[str, Any]] = []
+    alleles: list[int] = []
+    for sample_id, title in titles.items():
+        sample = project.samples[sample_id]
+        result = (sample.marker_results or {}).get(marker.marker)
+        called = result.alleles if result else []
+        alleles += called
+        peaks = peaks_by_allele(project, sample_id, marker)
+        rows.append(
+            {
+                "title": title,
+                "peaks": [
+                    {"name": name, "x": peak.position, "height": peak.intensity}
+                    for name, peak in sorted(peaks.items())
+                    if name in called
+                ],
+            }
         )
-        # Never closer than the minimum height, or noise would look like peaks.
-        top = max(float(signal.max(initial=0)), config.min_peak_height)
-        fig.update_yaxes(range=[-0.03 * top, 1.08 * top], row=row, col=1)
-    # Titles start at the left edge, like the ones around the figure.
-    fig.update_annotations(x=0, xanchor="left", font_size=14)
-    if marker.active_ladder:
-        for size in marker.active_ladder.bins_between(low, high).values():
-            fig.add_vline(
-                size,
-                line=dict(color="rgba(128, 128, 128, 0.25)", width=1),
-                layer="below",
-            )
-    fig.update_xaxes(showgrid=False, range=[low, high])
-    fig.update_xaxes(title="Size (bp)", row=len(samples), col=1)
-    fig.update_yaxes(showgrid=False)
-    fig.update_layout(height=190 * len(samples), margin=dict(t=30, b=40, l=10, r=10))
-    return fig
+    usual = project.usual_alleles(marker)
+    low, high = where_to_look(marker, usual, low, high, alleles) or (low, high)
+    for sample_id, row in zip(titles, rows):
+        trace = project.samples[sample_id].trace
+        sizes, signal = (
+            trace.cut(marker.channel, low, high) if trace else (np.zeros(0),) * 2
+        )
+        row["x"] = sizes.round(2).tolist()
+        row["y"] = signal.round().tolist()
+    ladder = marker.active_ladder
+    bins = ladder.bins_between(low, high) if ladder else {}
+    return {
+        "kind": "traces",
+        "color": dye_color(marker.channel),
+        "onDark": dye_color(marker.channel, dark=True),
+        "range": [low, high],
+        # Never closer than this, or noise would look like peaks.
+        "minHeight": project.config.min_peak_height,
+        "bins": [{"name": name, "x": x} for name, x in bins.items()],
+        "rows": rows,
+    }

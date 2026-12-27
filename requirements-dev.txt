@@ -29,6 +29,8 @@ click==8.5.1
     #   uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
+greenlet==3.5.6
+    # via playwright
 h11==0.16.0
     # via uvicorn
 idna==3.22
@@ -59,9 +61,7 @@ mypy-extensions==1.2.0
     #   librt
     #   mypy
 narwhals==2.31.0
-    # via
-    #   altair
-    #   plotly
+    # via altair
 numpy==2.4.6 ; python_full_version < '3.12'
     # via
     #   fla-analysis (pyproject.toml)
@@ -96,7 +96,6 @@ packaging==26.4
     # via
     #   altair
     #   black
-    #   plotly
     #   pytest
     #   streamlit
 pandas==3.1.2
@@ -113,7 +112,7 @@ pillow==13.0.0
     # via streamlit
 platformdirs==4.16.0
     # via black
-plotly==7.3.0
+playwright==1.66.1
     # via fla-analysis (pyproject.toml)
 pluggy==1.7.0
     # via pytest

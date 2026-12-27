@@ -5,11 +5,22 @@ import pandas as pd
 from fla_pipeline import review
 from fla_pipeline.config import MarkerConfig
 from fla_pipeline.core.peak_binner import STRONG, allele_name, name_peaks, split_peaks
+from fla_pipeline.models.peak import Peak
 from fla_pipeline.pipeline import own_peaks
 from fla_pipeline.pools import markers_in
 from fla_pipeline.project import Project
 
 PEAK_COLUMNS = ["sample_id", "sample", "size", "height", "allele", "called", "status"]
+
+
+def peaks_by_allele(
+    project: Project, sample_id: str, marker: MarkerConfig
+) -> dict[int, Peak]:
+    """The peaks of one sample that this marker reads, by the allele each would be."""
+    sample = project.samples[sample_id]
+    markers = markers_in(project.markers, sample.pool)
+    peaks = own_peaks(sample.peaks or {}, marker, markers)
+    return name_peaks(peaks, marker, project.config)
 
 
 def marker_peaks(
@@ -21,11 +32,8 @@ def marker_peaks(
     for call in project.calls():
         if call.marker != marker.marker:
             continue
-        pool = project.samples[call.sample_id].pool
-        detected = project.samples[call.sample_id].peaks or {}
-        peaks = own_peaks(detected, marker, markers_in(project.markers, pool))
         status = review.call_status(call.result, threshold)
-        for name, peak in name_peaks(peaks, marker, project.config).items():
+        for name, peak in peaks_by_allele(project, call.sample_id, marker).items():
             rows.append(
                 (
                     call.sample_id,

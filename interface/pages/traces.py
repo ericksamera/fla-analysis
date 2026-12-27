@@ -1,11 +1,20 @@
 """Look at traces and check calls. The app opens here, and needs no markers."""
 
+from typing import Any
+
 import streamlit as st
 
 from fla_pipeline.config.version import __VERSION__
 from fla_pipeline.example import example_project
+from interface.colors import dark_mode
 from interface.components.autosave import unsaved_work
-from interface.components.files import add_files, empty_pickers, file_pickers
+from interface.components.files import (
+    add_files,
+    empty_pickers,
+    pick_files,
+    pick_folder,
+)
+from interface.components.start_picture import start_picture
 from interface.session import (
     open_project,
     project,
@@ -19,31 +28,60 @@ from interface.viewer.component import gallery, trace_viewer
 from interface.viewer.gallery import gallery_payload
 from interface.viewer.payload import standard_payload, viewer_payload
 
-STEPS = (
+HOME = "https://github.com/ericksamera/fla-analysis"
+FEATURES = (
     (
-        ":material/insights:",
+        "insights",
         "Look at the peaks",
-        "Needs only .fsa files. Traces lists every peak with its size and height, and "
-        "exports them.",
+        "No markers needed. Every peak has its size and height.",
     ),
     (
-        ":material/straighten:",
-        "Genotype a range",
-        "Drag across the peaks of one locus to call its alleles in every sample. You can "
-        "also load a marker list.",
-    ),
-    (
-        ":material/fact_check:",
+        "fact_check",
         "Check the doubtful calls",
-        "Each one says why it is in doubt and is shown beside clear samples. Every "
-        "correction is recorded.",
+        "Each one says why, and is shown beside clear samples.",
     ),
     (
-        ":material/scatter_plot:",
+        "scatter_plot",
         "Compare populations",
-        "Genetic distances, FST and Hardy-Weinberg tests, and an export for GenAlEx.",
+        "Maps, trees, FST and Hardy-Weinberg tests.",
     ),
 )
+
+# One large place to drop files, and a plain button for a folder. Like those in
+# streamlit_app.py, these are Streamlit's own test ids: check them after an upgrade.
+START_STYLE = """
+<style>
+.st-key-start {max-width: 1230px; padding-top: 16px}
+.st-key-start h1 {padding: 0}
+.st-key-start-about p {font-size: 18px}
+.st-key-start-features [data-testid='stColumn'] > div {gap: 2px}
+.st-key-start [data-testid='stHorizontalBlock'] {flex-wrap: wrap}
+.st-key-start-top [data-testid='stColumn'] {min-width: min(100%, 440px)}
+.st-key-start-features [data-testid='stColumn'] {min-width: min(100%, 260px)}
+.st-key-start-files [data-testid='stFileUploaderDropzone']
+  {flex-direction: column; align-items: center; min-height: 0;
+   padding: 76px 12px 36px; border: 1.5px dashed #8886}
+.st-key-start-files [data-testid='stFileUploader'] {position: relative}
+.st-key-start-files [data-testid='stWidgetLabel']
+  {position: absolute; z-index: 1; top: 34px; left: 0; right: 0;
+   justify-content: center; pointer-events: none}
+.st-key-start-files [data-testid='stWidgetLabel'] p
+  {font-size: 18px; font-weight: 600}
+.st-key-start [data-testid='stFileUploaderDropzoneInstructions'] {display: none}
+.st-key-start-folder [data-testid='stFileUploaderDropzone']
+  {min-height: 0; padding: 0; border: 0; background: none}
+.st-key-start [data-testid='stFileUploaderDropzone'] button p {font-size: 0}
+.st-key-start [data-testid='stFileUploaderDropzone'] button p::after
+  {font-size: 14px}
+.st-key-start-files [data-testid='stFileUploaderDropzone'] button p::after
+  {content: 'Choose files'}
+.st-key-start-folder [data-testid='stFileUploaderDropzone'] button p::after
+  {content: 'Choose a folder'}
+/* The first thing to do, unless there is work to continue. */
+.st-key-start:not(:has([class*='st-key-continue_'])) .st-key-start-files button
+  {color: #fff; border-color: ACCENT; background: ACCENT}
+</style>
+"""
 
 
 def open_example() -> None:
@@ -51,39 +89,50 @@ def open_example() -> None:
 
 
 def splash() -> None:
-    st.title("FLAre")
-    st.markdown("**Fragment analysis, from trace to genotype**")
-    unsaved_work()
-    with st.container(border=True):
-        files = file_pickers("splash")
+    accent = st.get_option("theme.light.primaryColor")
+    st.html(START_STYLE.replace("ACCENT", accent))
+    with st.container(key="start"):
+        with st.container(key="start-top"):
+            left, right = st.columns(2, gap="large", vertical_alignment="center")
+        with left:
+            st.title("FLAre", anchor=False)
+            with st.container(key="start-about"):
+                st.caption("Fragment length analysis reporter for microsatellites")
+            unsaved_work()
+            files = start_files()
+        with right:
+            st.image(start_picture(dark_mode()), width="stretch")
+            st.caption("Drag across a marker once to call it in every sample.")
+        st.divider()
+        with st.container(key="start-features"):
+            for column, (icon, title, text) in zip(st.columns(3), FEATURES):
+                column.markdown(f":material/{icon}: **{title}**")
+                column.caption(text)
         st.caption(
-            "A saved project (.zip) or a marker list (.json) can be dropped here too. Files "
-            "without sizes are sized from their GeneScan 500 or 600 LIZ standard."
+            "Your files are not stored on the server. Unsaved work stays in this "
+            f"browser for 14 days.  \n[FLAre {__VERSION__}]({HOME}) by Erick "
+            "Samera"
         )
-    with st.container(horizontal=True, vertical_alignment="center"):
-        st.button("Try an example", icon=":material/science:", on_click=open_example)
-        st.caption("A made-up plate of 42 samples and six markers, to look around in.")
-    if project().markers:
-        count = len(project().markers)
-        st.success(f"{count} marker{'s' if count > 1 else ''} loaded. Now add samples.")
     if files:
         with st.spinner("Reading the files..."):
             add_files(files)
         empty_pickers()
         st.rerun()
-    st.caption(
-        "Your files are only held in memory while you work, and are not stored on the "
-        "server. Unsaved work is kept in this browser for 14 days and offered here. "
-        "Save the project to keep it, or to use it elsewhere."
-    )
-    for column, (icon, title, text) in zip(st.columns(4), STEPS):
-        with column, st.container(border=True, height="stretch"):
-            st.markdown(f"{icon} **{title}**")
-            st.caption(text)
-    st.caption(
-        f"[fla-analysis {__VERSION__}](https://github.com/ericksamera/fla-analysis) by "
-        "Erick Samera"
-    )
+
+
+def start_files() -> list[Any]:
+    """What was dropped or chosen here, and the example as another way to begin."""
+    with st.container(key="start-files"):
+        files = pick_files("Drop your .fsa files here", "start")
+    with st.container(horizontal=True, vertical_alignment="center"):
+        with st.container(key="start-folder", width="content"):
+            files += pick_folder("Choose a folder", "start", as_button=True)
+        st.button("Try an example", icon=":material/science:", on_click=open_example)
+        st.caption("42 made-up samples", width="content")
+    st.caption("A saved project or a marker list can be dropped here too.")
+    if count := len(project().markers):
+        st.success(f"{count} marker{'s' if count > 1 else ''} loaded. Now add samples.")
+    return files
 
 
 def run() -> None:

@@ -5,7 +5,13 @@ import streamlit as st
 from fla_pipeline.analysis.matches import Matches, find_matches
 from fla_pipeline.models.call import Call, genotype_text
 from interface.components.cite import shown
-from interface.session import compare_traces, project, sample_labels, worked_out
+from interface.session import (
+    compare_traces,
+    project,
+    sample_labels,
+    shared_marker,
+    worked_out,
+)
 
 MOST_ROWS = 6  # of each kind
 
@@ -41,7 +47,7 @@ def _same(found: Matches) -> None:
             about = f"All {where[0]}. Clones, or sampled twice?"
         else:
             about = "Clones, or sampled twice?"
-        _row(group, _marker_of(group), about)
+        _row(group, shared_marker(group, project().analysis_calls()), about)
     _more(len(found.same))
 
 
@@ -72,14 +78,6 @@ def _row(samples: list[str], marker: str, about: str) -> None:
 def _more(count: int) -> None:
     if count > MOST_ROWS:
         st.caption(f"And {count - MOST_ROWS} more.")
-
-
-def _marker_of(group: list[str]) -> str:
-    """The first marker that all of them, or else one, has a genotype for."""
-    calls = [c for c in project().analysis_calls() if c.alleles]
-    called = [{c.marker for c in calls if c.sample_id == name} for name in group]
-    shared = set.intersection(*called) or called[0]
-    return next(m.marker for m in project().markers if m.marker in shared)
 
 
 def chance_text(found: Matches) -> str:

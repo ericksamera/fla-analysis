@@ -127,9 +127,11 @@ def _offer(unsaved: dict[str, Any]) -> None:
     session = str(unsaved["session"])
     files = f"{unsaved['files']} file{'' if unsaved['files'] == 1 else 's'}"
     name = unsaved["name"] or "Unnamed project"
+    about = f"{name}, {files}, {unsaved['time']}"
     with st.container(border=True, horizontal=True, vertical_alignment="center"):
-        # Not as Markdown, because a name can hold anything.
-        st.text(f"Unsaved work: {name}, {files}, {unsaved['time']}", width="stretch")
+        with st.container(gap=None):
+            st.markdown("**Continue where you left off?**")
+            st.text(about)  # not as Markdown, because a name can hold anything
         st.button(
             "Continue",
             type="primary",

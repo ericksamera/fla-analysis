@@ -12,9 +12,9 @@ from fla_pipeline.analysis.marker_check import (
 )
 from fla_pipeline.analysis.suspects import suspects
 from fla_pipeline.config import MarkerConfig
-from interface.colors import dark_mode
 from interface.components.cite import shown
-from interface.plotting.compare_plot import plot_compared
+from interface.plotting.compare_plot import traces_payload
+from interface.plotting.component import show_plot
 from interface.session import (
     note_change,
     open_traces,
@@ -199,16 +199,9 @@ def evidence(check: MarkerCheck, marker: MarkerConfig) -> None:
             with column, st.container(border=True):
                 label = labels[suspect.sample_id]
                 genotype = suspect.genotype or "no genotype"
-                figure = plot_compared(
-                    [project().samples[suspect.sample_id]],
-                    [f"{label}: {genotype}"],
-                    marker,
-                    project().config,
-                    dark_mode(),
-                )
-                st.plotly_chart(
-                    figure,
-                    config={"displayModeBar": False},
+                title = {suspect.sample_id: f"{label}: {genotype}"}
+                show_plot(
+                    traces_payload(project(), title, marker),
                     key=f"suspect_{suspect.sample_id}",
                 )
                 st.caption(suspect.why)

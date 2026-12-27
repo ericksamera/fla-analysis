@@ -1,5 +1,6 @@
 """Builders and app drivers shared by the tests."""
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -63,3 +64,13 @@ def button(app: AppTest, label: str) -> Any:
 def results_of(sample: Sample) -> dict[str, GenotypeResult]:
     assert sample.marker_results is not None
     return sample.marker_results
+
+
+def plots(app: AppTest) -> list[dict[str, Any]]:
+    """What each of our own plots on the page was given to draw."""
+    parts: Any = app.get("bidi_component")
+    return [
+        json.loads(part.proto.json)
+        for part in parts
+        if part.proto.component_name == "flare_plot"
+    ]

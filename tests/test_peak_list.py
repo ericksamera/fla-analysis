@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
-from helpers import button, open_page, project_in, results_of
+from helpers import button, open_page, plots, project_in, results_of
 from plates import STANDARD
 
 from fla_pipeline import review
@@ -177,7 +177,8 @@ def test_pages_with_only_a_peak_list() -> None:
 
     app = open_page("results", project=project_in(app))
     assert any("Samples by shared peaks" in m.value for m in app.markdown)
-    assert len(app.get("plotly_chart")) == 1
+    (plot,) = plots(app)
+    assert plot["kind"] == "map" and plot["ofSamples"]
     for page in ("traces", "samples"):
         open_page(page, project=project_in(app))
 

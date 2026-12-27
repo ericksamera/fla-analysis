@@ -141,24 +141,29 @@ def _add_sample(file: Any) -> list[str]:
     return []
 
 
-def file_pickers(key: str) -> list[Any]:
-    """Two drop zones, for files and for a folder of them."""
+def pick_files(label: str, key: str) -> list[Any]:
     nonce = st.session_state.get("files_nonce", 0)
-    files_column, folder_column = st.columns([3, 2], gap="medium")
-    files = files_column.file_uploader(
-        "Drop .fsa files here",
-        type=FILE_TYPES,
-        accept_multiple_files=True,
-        key=f"{key}_files_{nonce}",
+    return list(
+        st.file_uploader(
+            label,
+            type=FILE_TYPES,
+            accept_multiple_files=True,
+            key=f"{key}_files_{nonce}",
+        )
     )
-    folder = folder_column.file_uploader(
-        "Or choose a folder",
+
+
+def pick_folder(label: str, key: str, as_button: bool = False) -> list[Any]:
+    """The traces in a folder. The rest of it is none of our business."""
+    nonce = st.session_state.get("files_nonce", 0)
+    folder = st.file_uploader(
+        label,
         accept_multiple_files="directory",
         key=f"{key}_folder_{nonce}",
+        label_visibility="collapsed" if as_button else "visible",
+        width=142 if as_button else "stretch",
     )
-    # The rest of a folder is none of our business, other projects included.
-    traces = [f for f in folder or [] if Path(f.name).suffix.lower() == ".fsa"]
-    return [*(files or []), *traces]
+    return [f for f in folder if Path(f.name).suffix.lower() == ".fsa"]
 
 
 def empty_pickers() -> None:
@@ -167,7 +172,11 @@ def empty_pickers() -> None:
 
 @st.dialog("Add files", width="medium", on_dismiss=empty_pickers)
 def add_files_dialog() -> None:
-    files = file_pickers("add")
+    files_column, folder_column = st.columns([3, 2], gap="medium")
+    with files_column:
+        files = pick_files("Drop .fsa files here", "add")
+    with folder_column:
+        files += pick_folder("Or choose a folder", "add")
     st.caption(
         "Traces (.fsa, or a ZIP file of them) are added to this session. A marker list "
         "(.json) replaces the markers, and a saved project replaces everything."

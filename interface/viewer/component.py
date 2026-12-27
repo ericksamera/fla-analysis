@@ -26,6 +26,7 @@ _viewer = st.components.v2.component(
     js=joined(
         "shared.js",
         "save.js",
+        "svg.js",
         "viewer.js",
         "drawing.js",
         "figure.js",

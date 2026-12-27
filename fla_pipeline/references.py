@@ -64,7 +64,7 @@ FLARE = Reference(
     "flare",
     ("Samera, G. J.",),
     int(RELEASED[:4]),
-    f"FLAre: fragment analysis, from trace to genotype (version {__VERSION__})",
+    f"FLAre: fragment length analysis reporter for microsatellites (version {__VERSION__})",
     "Computer software",
     kind="software",
 )

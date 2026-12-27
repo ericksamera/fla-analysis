@@ -1,4 +1,4 @@
-# fla-analysis
+# FLAre: fragment length analysis reporter for microsatellites
 
 FLAre calls microsatellite genotypes from `.fsa` fragment analysis files, queues the
 doubtful calls for review, and summarizes population structure.
@@ -72,6 +72,7 @@ are in the marker table and the sample list, which the project keeps for the nex
 | Which papers to cite for each method              | `fla_pipeline/references.py`        |
 | Diversity, HWE, FST                               | `fla_pipeline/analysis/`            |
 | Tables and export formats                         | `fla_pipeline/export/`              |
+| The start page, and the picture on it             | `traces.py`, `start_picture.py`     |
 | The example on the start page                     | `fla_pipeline/example.py`           |
 | A project: calling, renaming, saving, loading     | `fla_pipeline/project.py`           |
 | The parts of the Markers page                     | `marker_suggest.py`, `bins.py`      |
@@ -79,7 +80,6 @@ are in the marker table and the sample list, which the project keeps for the nex
 | The trace viewer: its toolbar and shortcuts       | `interface/viewer/viewer.js`        |
 | What the trace viewer draws                       | `interface/viewer/drawing.js`       |
 | Exported figures of traces                        | `interface/viewer/figure.js`        |
-| Exported figures of maps and trees                | `interface/plotting/figure_svg.py`  |
 | The tabs under a trace                            | `interface/viewer/panels.js`        |
 | Selecting a range, and making a marker of it      | `interface/viewer/selection.js`     |
 | The gallery                                       | `gallery.py`, `gallery.js`          |
@@ -91,12 +91,17 @@ are in the marker table and the sample list, which the project keeps for the nex
 | Opening, saving and exporting files               | `interface/components/`             |
 | What a project file and an autosave hold          | `fla_pipeline/project_file.py`      |
 | Keeping unsaved work in the browser               | `autosave.py`, `autosave.js`        |
-| Plots                                             | `interface/plotting/`               |
+| What a map, tree or plot of peaks is given        | `interface/plotting/*.py`           |
+| Drawing those plots, on screen and for a figure   | `interface/plotting/*.js`           |
 | What the app remembers between clicks             | `interface/session.py`              |
 
 The trace viewer keeps zoom, dyes and chosen peaks in the browser. Anything that changes
 the project comes back to Python as one action, such as `review` or `genotype`. There is
-no build step: edit `viewer.js` or `viewer.css` and restart the app.
+no build step: edit a `.js` or `.css` file and restart the app.
+
+The other plots work the same way. Python says what is in a plot and `plot.js` holds what they
+share, such as the legend, the card and **Export figure**. A new one needs its own class, a line in
+`kinds.js` and a function in Python that gives it its data.
 
 The marker check follows Micro-Checker. In simulations with 48 samples, fewer than 1 in 20 sets of ten
 good markers had a false warning, and about 9 in 10 markers with 20% null alleles were found.
@@ -128,6 +133,10 @@ version, change it there and in `fla_pipeline/config/version.py`, and say what c
 pip install -r requirements-dev.txt
 black . && ruff check --fix . && mypy . && pytest
 ```
+
+`tests/browser` opens the app in a real browser to check what Python can't see, such as pointing
+at a plot or dragging a box. Those tests are skipped until you run `playwright install chromium`
+once. GitHub always runs them.
 
 The accent color is `primaryColor` in `.streamlit/config.toml`, and the colors of the
 dyes are in `interface/colors.py`.

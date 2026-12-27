@@ -5,8 +5,8 @@ import streamlit as st
 
 from fla_pipeline.analysis.alleles import allele_summary, marker_peaks
 from fla_pipeline.config import Ladder, MarkerConfig
-from interface.colors import dark_mode
-from interface.plotting.bin_plot import make_bin_figure
+from interface.plotting.bin_plot import bins_payload
+from interface.plotting.component import show_plot
 from interface.session import (
     marker_changed,
     open_traces,
@@ -55,33 +55,22 @@ def edit_ladder(marker: MarkerConfig, ladder: Ladder) -> None:
             st.rerun()
 
 
-def open_clicked(plot_key: str, marker_name: str) -> None:
-    points = st.session_state[plot_key]["selection"]["points"]
-    if points:
-        clicked = points[0]["customdata"]
-        sample_id = clicked[0] if isinstance(clicked, (list, tuple)) else clicked
-        open_traces(sample_id, marker_name)
-
-
 def bins_section(marker: MarkerConfig) -> None:
     peaks = marker_peaks(project(), marker, review_threshold())
     if peaks.empty:
         st.info("No peaks in this range yet.")
         return
-    plot_key = f"bin_plot_{marker.marker_uid}"
-    st.plotly_chart(
-        make_bin_figure(peaks, marker, project().config, dark_mode()),
-        key=plot_key,
-        on_select=lambda: open_clicked(plot_key, marker.marker),
-        selection_mode="points",
-        config={"displayModeBar": False},
+    show_plot(
+        bins_payload(peaks, marker, project()),
+        key=f"bin_plot_{marker.marker_uid}",
+        on_open=lambda sample_id: open_traces(sample_id, marker.marker),
     )
     ladder = marker.active_ladder
     if ladder is None:
         st.caption("No bins: alleles are measured sizes, rounded to whole numbers.")
     else:
         st.caption(
-            f"Each dot is a peak in one sample; select one to open it. Allele "
+            f"Point at a peak to see its trace, and click to open it. Allele "
             f"{ladder.name} is at {ladder.position:.2f} bp, and bins are "
             f"{ladder.step:.2f} bp apart."
         )
@@ -97,8 +86,9 @@ def bins_section(marker: MarkerConfig) -> None:
     if not summary.empty:
         between_bins(summary)
         st.markdown("**Alleles**")
-        # Last, and without a name: most markers have nothing to say here.
-        summary[" "] = ["" if on else "Between bins" for on in summary.pop("On a bin")]
+        on_bin = summary.pop("On a bin")
+        if not on_bin.all():
+            summary["Note"] = ["" if on else "Between bins" for on in on_bin]
         st.dataframe(summary, hide_index=True, width=760)
 
 

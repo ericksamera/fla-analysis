@@ -1,0 +1,124 @@
+/* Our own plots. The buttons and the menu come from the trace viewer's styles. */
+.fl-top {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 34px;
+  margin-bottom: 4px;
+}
+.fl-legend {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.fl-tv .fl-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+}
+.fl-tv button.fl-group {
+  cursor: pointer;
+}
+.fl-tv button.fl-group:hover,
+.fl-tv .fl-group[aria-pressed="true"] {
+  background: var(--fl-hover);
+}
+.fl-tv .fl-group[aria-pressed="true"] {
+  font-weight: 600;
+}
+.fl-tv .fl-outside {
+  margin-right: 8px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--st-orange-text-color, #9a5200);
+  background: var(--st-orange-background-color, #fdecd0);
+  cursor: pointer;
+}
+.fl-plot {
+  position: relative;
+}
+.fl-picture {
+  border-radius: 6px;
+  user-select: none;
+  touch-action: pan-y;
+}
+.fl-tv .fl-picture:focus-visible {
+  outline: 2px solid var(--st-primary-color);
+  outline-offset: 2px;
+}
+.fl-picture svg {
+  display: block;
+  overflow: visible;
+}
+.fl-picture text,
+.fl-card {
+  pointer-events: none;
+}
+.fl-box {
+  fill: color-mix(in srgb, var(--st-primary-color) 12%, transparent);
+  stroke: var(--st-primary-color);
+  stroke-dasharray: 4 3;
+}
+.fl-card {
+  position: absolute;
+  z-index: 3;
+  max-width: 260px;
+  box-sizing: border-box;
+  padding: 8px 12px 9px;
+  border: 1px solid var(--fl-line);
+  border-radius: 9px;
+  background: var(--st-background-color);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.fl-card strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.fl-card svg {
+  display: block;
+  margin: 6px 0 4px;
+}
+.fl-of {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.fl-card .fl-of svg {
+  margin: 0;
+}
+.fl-genotype {
+  display: grid;
+  grid-template-columns: repeat(2, auto 1fr);
+  gap: 1px 10px;
+  margin-top: 5px;
+  white-space: nowrap;
+}
+.fl-chosen {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 34px;
+  margin-top: 6px;
+}
+.fl-chosen strong,
+.fl-chosen button {
+  flex: none;
+  font-weight: 600;
+}
+.fl-names {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

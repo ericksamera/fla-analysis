@@ -20,6 +20,8 @@ New:
 - An example to try, made up of 42 samples.
 - A marker check for null alleles, stutter and dropout.
 - Trees, more distances, allelic richness, and what to cite for each.
+- Point at a sample in a map, tree or plot of peaks to see its genotype or trace, and select
+  several there to compare their traces.
 - Samples with the same genotype, with how likely that is by chance.
 - Figures of traces, maps and trees as PNG or SVG, dark on white and with labeled axes.
 - Marker pools, repeated samples, controls and blanks.
